@@ -4,7 +4,7 @@
 #'
 #'   forexengine output_base / folder / asset_class / table / ticker.parquet
 #'
-#' @param config The config list from `load_config()`. Needs
+#' @param engine_config The engine_config list from `load_engine_config()`. Needs
 #'   `paths$forexengine$output_base`, `paths$forexengine$table_names` and
 #'   `paths$frequency_folders`.
 #' @param table ONE table name, one of `paths$forexengine$table_names`.
@@ -14,7 +14,13 @@
 #'
 #' @return A character vector of file paths (one per ticker).
 #' @export
-build_result_path <- function(config, table, timeframe, asset_class, ticker) {
+build_result_path <- function(
+  engine_config,
+  table,
+  timeframe,
+  asset_class,
+  ticker
+) {
   table <- as.character(table)
   timeframe <- as.character(timeframe)
 
@@ -34,15 +40,21 @@ build_result_path <- function(config, table, timeframe, asset_class, ticker) {
     stop("`asset_class` and `ticker` must not contain NA.", call. = FALSE)
   }
 
-  base <- config$paths$forexengine$output_base
-  table_names <- config$paths$forexengine$table_names
-  folder <- config$paths$frequency_folders[[timeframe]]
+  base <- engine_config$paths$forexengine$output_base
+  table_names <- engine_config$paths$forexengine$table_names
+  folder <- engine_config$paths$frequency_folders[[timeframe]]
 
   if (is.null(base)) {
-    stop("Config is missing `paths$forexengine$output_base`.", call. = FALSE)
+    stop(
+      "engine_config is missing `paths$forexengine$output_base`.",
+      call. = FALSE
+    )
   }
   if (is.null(table_names)) {
-    stop("Config is missing `paths$forexengine$table_names`.", call. = FALSE)
+    stop(
+      "engine_config is missing `paths$forexengine$table_names`.",
+      call. = FALSE
+    )
   }
   if (!table %in% table_names) {
     stop(
@@ -53,7 +65,7 @@ build_result_path <- function(config, table, timeframe, asset_class, ticker) {
   }
   if (is.null(folder)) {
     stop(
-      "Config has no `paths$frequency_folders` entry for '",
+      "engine_config has no `paths$frequency_folders` entry for '",
       timeframe,
       "'.",
       call. = FALSE
@@ -70,13 +82,13 @@ build_result_path <- function(config, table, timeframe, asset_class, ticker) {
 #'
 #' @param dt A data.table with columns `timeframe`, `ticker` and
 #'   `asset_class`. It must hold ONE timeframe, and its value must match a
-#'   key in the config (for example "weekly" or "h1").
+#'   key in the engine_config (for example "weekly" or "h1").
 #' @param table ONE table name, one of `paths$forexengine$table_names`.
-#' @param config The config list from `load_config()`.
+#' @param engine_config The engine_config list from `load_engine_config()`.
 #'
 #' @return Invisibly, the file paths that were written.
 #' @export
-save_result <- function(dt, table, config) {
+save_result <- function(dt, table, engine_config) {
   logger::log_info("Starting to save engine result")
 
   # ---- 1. Safety checks ----
@@ -111,7 +123,7 @@ save_result <- function(dt, table, config) {
   # ---- 2. Work out every address ONCE (also checks the table name) ----
   groups <- unique(dt[, .(asset_class, ticker)])
   target_paths <- build_result_path(
-    config,
+    engine_config,
     tbl_key,
     tf_key,
     groups$asset_class,
@@ -130,7 +142,7 @@ save_result <- function(dt, table, config) {
       dt[,
         {
           final <- build_result_path(
-            config,
+            engine_config,
             tbl_key,
             tf_key,
             asset_class,
@@ -190,9 +202,9 @@ save_result <- function(dt, table, config) {
 #' date window is left to the chart, so you can scroll back and still see
 #' every zone and level.
 #'
-#' @param table One table name from the config: "registry", "bos_choch" or
+#' @param table One table name from the engine_config: "registry", "bos_choch" or
 #'   "reversal_watch".
-#' @param timeframe One timeframe key from the config, for example "weekly",
+#' @param timeframe One timeframe key from the engine_config, for example "weekly",
 #'   "daily", "h4" or "h1".
 #' @param ticker Optional. One or more tickers, for example "eurusd".
 #'   Default: all tickers. A real ticker that has no saved rows in this table
@@ -204,8 +216,8 @@ save_result <- function(dt, table, config) {
 #' @param columns Optional. Names of the columns you want. `ticker`,
 #'   `asset_class` and `timeframe` are always returned, so every row can be
 #'   identified. Default: all columns.
-#' @param config The config list from [load_config()]. Pass it in when you
-#'   call this many times, so the config file is not read again each time.
+#' @param engine_config The engine_config list from [load_engine_config()]. Pass it in when you
+#'   call this many times, so the engine_config file is not read again each time.
 #'
 #' @return A data.table sorted by `asset_class` and `ticker`. Rows inside one
 #'   ticker keep the order they were saved in. When nothing is found for the
@@ -224,7 +236,7 @@ get_result <- function(
   ticker = NULL,
   asset_class = NULL,
   columns = NULL,
-  config
+  engine_config
 ) {
   # ---- 1. Check the arguments ----
   check_text(table, "table", one = TRUE, allow_null = FALSE)
@@ -239,9 +251,12 @@ get_result <- function(
   wanted_tickers <- ticker
   wanted_classes <- asset_class
 
-  table_names <- config$paths$forexengine$table_names
+  table_names <- engine_config$paths$forexengine$table_names
   if (is.null(table_names)) {
-    stop("Config is missing `paths$forexengine$table_names`.", call. = FALSE)
+    stop(
+      "engine_config is missing `paths$forexengine$table_names`.",
+      call. = FALSE
+    )
   }
   if (!tbl_key %in% table_names) {
     stop(
@@ -252,15 +267,18 @@ get_result <- function(
   }
 
   # ---- 2. Find the timeframe folder ----
-  base <- config$paths$forexengine$output_base
-  folder <- config$paths$frequency_folders[[tf_key]]
+  base <- engine_config$paths$forexengine$output_base
+  folder <- engine_config$paths$frequency_folders[[tf_key]]
 
   if (is.null(base)) {
-    stop("Config is missing `paths$forexengine$output_base`.", call. = FALSE)
+    stop(
+      "engine_config is missing `paths$forexengine$output_base`.",
+      call. = FALSE
+    )
   }
   if (is.null(folder)) {
     stop(
-      "Config has no `paths$frequency_folders` entry for '",
+      "engine_config has no `paths$frequency_folders` entry for '",
       tf_key,
       "'.",
       call. = FALSE
@@ -297,7 +315,7 @@ get_result <- function(
     not_on_drive <- setdiff(wanted_classes, all_classes)
 
     if (length(not_on_drive) > 0L) {
-      config_classes <- config$asset_classes$names
+      config_classes <- engine_config$asset_classes$names
       typos <- if (is.null(config_classes)) {
         character(0)
       } else {
@@ -335,7 +353,7 @@ get_result <- function(
 
   # ---- 3. List the files (folders come from the one map) ----
   class_dirs <- dirname(
-    build_result_path(config, tbl_key, tf_key, classes, "x")
+    build_result_path(engine_config, tbl_key, tf_key, classes, "x")
   )
 
   found <- data.table::rbindlist(lapply(seq_along(classes), function(i) {
@@ -388,12 +406,12 @@ get_result <- function(
     missing_tickers <- setdiff(wanted_tickers, found$ticker)
 
     if (length(missing_tickers) > 0L) {
-      # A ticker that exists in the config but has no file just has nothing
+      # A ticker that exists in the engine_config but has no file just has nothing
       # saved. A name that exists nowhere is a typo, and stops the call.
       known <- unique(c(
         unlist(lapply(
-          config$asset_classes$names,
-          function(a) config$asset_classes[[a]]$tickers
+          engine_config$asset_classes$names,
+          function(a) engine_config$asset_classes[[a]]$tickers
         )),
         found$ticker
       ))
@@ -537,12 +555,12 @@ check_text <- function(x, name, one = FALSE, allow_null = TRUE) {
 #' if it does not already exist. The database path is constructed from the
 #' configuration object passed by the `targets` pipeline.
 #'
-#' @param config A list containing database configuration. Expected elements:
+#' @param engine_config A list containing database configuration. Expected elements:
 #'   \itemize{
-#'     \item \code{config$paths$forexengine$db_dir} directory where the database
+#'     \item \code{engine_config$paths$forexengine$db_dir} directory where the database
 #'      file should be stored.
-#'     \item \code{config$database$db_suffix} file suffix (e.g., \code{".sqlite"}).
-#'     \item \code{config$database$table_prefixes$journal} prefix for the
+#'     \item \code{engine_config$database$db_suffix} file suffix (e.g., \code{".sqlite"}).
+#'     \item \code{engine_config$database$table_prefixes$journal} prefix for the
 #'           journal table name.
 #'   }
 #'
@@ -555,13 +573,13 @@ check_text <- function(x, name, one = FALSE, allow_null = TRUE) {
 #'
 #' @examples
 #' \dontrun{
-#' config <- load_config()
-#' con <- connect_journal_db(config)
+#' engine_config <- load_engine_config()
+#' con <- connect_journal_db(engine_config)
 #' dbListTables(con)
 #' dbDisconnect(con)
 #' }
 
-connect_journal_db <- function(config) {
+connect_journal_db <- function(engine_config) {
   log_info("Starting SQLite database table creation")
 
   # ============================================================================
@@ -571,13 +589,13 @@ connect_journal_db <- function(config) {
     paste0("Pre-defining database filters")
   )
 
-  db_dir <- config$paths$forexengine$db_dir
-  db_suffix <- config$database$db_suffix
-  journal_name <- config$database$table_prefixes$journal
+  db_dir <- engine_config$paths$forexengine$db_dir
+  db_suffix <- engine_config$database$db_suffix
+  journal_name <- engine_config$database$table_prefixes$journal
 
   db_path <- file.path(db_dir, paste0(journal_name, db_suffix))
 
-  log_info("Database filters loaded from config")
+  log_info("Database filters loaded from engine_config")
 
   # ============================================================================
   # DATABASE TABLE CREATION
@@ -732,10 +750,10 @@ connect_journal_db <- function(config) {
 #'
 #' @examples
 #' \dontrun{
-#' config <- load_config()
-#' con <- connect_journal_db(config)
-#' signals <- signals_generator(exec_list, config)
-#' bt <- backtest_analysis(signals, config)
+#' engine_config <- load_engine_config()
+#' con <- connect_journal_db(engine_config)
+#' signals <- signals_generator(exec_list, engine_config)
+#' bt <- backtest_analysis(signals, engine_config)
 #' result <- sync_journal_from_bt(con, bt)
 #' print(result)
 #' dbDisconnect(con)
@@ -1032,7 +1050,7 @@ sync_journal_from_bt <- function(con, bt) {
 #'
 #' @examples
 #' \dontrun{
-#' con <- connect_journal_db(config)
+#' con <- connect_journal_db(engine_config)
 #' update_journal_review(
 #'   con,
 #'   signal_id = "some-signal-id",
@@ -1145,7 +1163,7 @@ update_journal_review <- function(con, signal_id, review_data) {
 #'
 #' @examples
 #' \dontrun{
-#' con <- connect_journal_db(config)
+#' con <- connect_journal_db(engine_config)
 #' get_journal_trades(con)
 #' get_journal_trades(con, ticker = "eurusd", status = "closed")
 #' get_journal_trades(con, from = "2026-08-31", date_by = "closed")
@@ -1170,7 +1188,7 @@ get_journal_trades <- function(
   if (!DBI::dbExistsTable(con, "trades")) {
     stop(
       "The journal has no `trades` table. ",
-      "Open the connection with connect_journal_db(config) first.",
+      "Open the connection with connect_journal_db(engine_config) first.",
       call. = FALSE
     )
   }
@@ -1330,29 +1348,29 @@ as_utc_text <- function(x, name, end_of_day = FALSE) {
 #' Connect to the paper trading SQLite database
 #'
 #' Opens a connection to the paper trading SQLite database. The database file
-#' is located in the directory specified by `config$paths$forexengine$db_dir`.
+#' is located in the directory specified by `engine_config$paths$forexengine$db_dir`.
 #'
-#' @param config A validated configuration list.
+#' @param engine_config A validated configuration list.
 #'
 #' @return A DBI connection object.
 #'
 #' @importFrom DBI dbConnect
 #' @importFrom RSQLite SQLite
 #' @noRd
-connect_paper_trading_db <- function(config) {
+connect_paper_trading_db <- function(engine_config) {
   # ============================================================================
-  # PRE-DEFINE DATABASE FILTERS (from config)
+  # PRE-DEFINE DATABASE FILTERS (from engine_config)
   # ============================================================================
   log_info(
     paste0("Pre-defining database filters")
   )
 
-  db_dir <- config$paths$forexengine$db_dir
-  db_suffix <- config$database$db_suffix
-  paper_trade <- config$database$table_prefixes$paper_trade
+  db_dir <- engine_config$paths$forexengine$db_dir
+  db_suffix <- engine_config$database$db_suffix
+  paper_trade <- engine_config$database$table_prefixes$paper_trade
   db_path <- file.path(db_dir, paste0(paper_trade, db_suffix))
 
-  log_info("Database filters loaded from config")
+  log_info("Database filters loaded from engine_config")
 
   if (!dir.exists(db_dir)) {
     dir.create(db_dir, recursive = TRUE)
@@ -1418,18 +1436,18 @@ create_paper_trades_table <- function(con) {
 #' Opens a connection and ensures the `paper_trades` table exists. Returns
 #' the connection for further operations.
 #'
-#' @param config A validated configuration list.
+#' @param engine_config A validated configuration list.
 #'
 #' @return A DBI connection object.
 #'
 #' @importFrom DBI dbIsValid dbDisconnect
 #' @importFrom logger log_info log_error
 #' @export
-init_paper_trading_db <- function(config) {
+init_paper_trading_db <- function(engine_config) {
   log_info("Initializing paper trading database")
   con <- tryCatch(
     {
-      con <- connect_paper_trading_db(config)
+      con <- connect_paper_trading_db(engine_config)
       create_paper_trades_table(con)
       con
     },

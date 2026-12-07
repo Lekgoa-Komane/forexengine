@@ -1,0 +1,447 @@
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# CONFIGURATION FOR THE FOREXENGINE PACKAGE
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# This file belongs to forexengine. The forexdatasets config.yml is separate.
+# Sections in this file:
+#   paths         : path directory for saving parquet files
+#   asset class   : required asset classes for the forexengine package
+#   conversion    : Conversion factor
+#   analysis      : sessions, trend/swing/choch/signal filters, backtest
+#   paper_trading : the mock trading test
+#   database      : SQLite settings
+#   pipeline      : parallel, cache and retry settings
+#   known_events  : real market events labelled "event", not "anomaly"
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# PATH CONFIGURATION
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+paths:
+  # Local storage base directories (use absolute paths for reliability)
+  local_base: "/run/media/lekgoa/Book 3/Trading/Ascii"
+
+  # Forexengine output data path & SQLite database path
+  forexengine:
+    output_base: "/run/media/lekgoa/Book 3/Trading/Datasets/forexengine"
+    table_names: ["registry", "bos_choch", "reversal_watch"]
+    db_dir: "/run/media/lekgoa/Book 3/Trading/Datasets/forexengine/Databases"
+
+  frequency_folders:
+    quarterly: "quarterly"
+    monthly: "monthly"
+    weekly: "weekly"
+    daily: "daily"
+    h4: "h4"
+    h1: "h1"
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# ASSET CLASS DEFINITIONS'
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+asset_classes:
+  # List required asset classes'
+  names:
+    - "Currency_Pairs"
+    - "Metals"
+
+  Currency_Pairs:
+    tickers: ["audcad", "audchf", "audjpy", "audnzd",
+              "audusd", "cadchf", "cadjpy", "chfjpy",
+              "euraud", "eurcad", "eurchf", "eurgbp",
+              "eurjpy", "eurnzd", "eurusd", "gbpaud",
+              "gbpcad", "gbpchf", "gbpjpy", "gbpnzd",
+              "gbpusd", "nzdcad", "nzdchf", "nzdjpy",
+              "nzdusd", "usdcad", "usdchf", "usdjpy"]
+
+  Metals:
+    tickers: ["xagusd", "xauusd", "xpdusd", "xptusd"]
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# CONVERSION CONFIGURATION
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+conversion:
+  # pip factor configuration to calculate
+  # candle pips movement
+  pip_factor:
+    # Regex to match tickers that get pip_factor 1000
+    regex_pattern: "jpy|_i|xau|xag|xpd|xpt|dx.f|cb.f|gc.f|pa.f|pl.f|si.f|\\.b$"
+    value_for_match: 0.001
+
+    # Explicitly state the default if no match
+    default_value: 0.00001
+
+
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# ANALYSIS CONFIGURATION
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+analysis:
+  sessions:
+    # TIMEZONE STANDARDIZATION
+    # All session times below are in UTC to avoid confusion
+    timezone_standard: "UTC"
+
+    # Kill Zone Buffers (minutes before/after session start/end)
+    kill_zone_buffer_minutes: 30
+
+    # Session Definitions
+    # For each session, define both standard time and daylight saving
+    # time periods
+
+    # ASIAN SESSION (Tokyo/Japan reference)
+    asian:
+      name: "Asian Session"
+      start: "00:00:00"
+      end: "09:00:00"
+      # Asian markets don't observe DST consistently, so single time set
+      # is usually sufficient
+
+    # LONDON SESSION (UK Reference - observes BST/GMT)
+    london:
+      name: "London Session"
+      standard_time:
+        # GMT (Last Sunday October - Last Sunday March)
+        start: '08:00:00'
+        end: '17:00:00'
+        description: "GMT / Winter (BST off)"
+      daylight_time:
+        # BST (Last Sunday March - Last Sunday October)
+        start: '07:00:00'
+        end: '16:00:00'
+        description: "BST / Summer (BST on)"
+      dst_transition_dates:
+        start_dst: "last sunday of march"
+        end_dst: "last sunday of october"
+
+      # Kill Zones within London Session
+      kill_zones:
+        london_open:
+          start: "08:00:00"  # UTC
+          end: "11:00:00"    # UTC
+          priority: 1
+
+        london_continuation:
+          start: "11:00:00"
+          end: "14:00:00"
+          priority: 2
+
+    # NEW YORK SESSION (US Reference - observes EDT/EST)
+    newyork:
+      name: "New York Session"
+      standard_time:
+        # EST (First Sunday November - Second Sunday March)
+        start: '13:00:00'
+        end: '22:00:00'
+        description: "EST / Winter (DST off)"
+      daylight_time:
+        # EDT (Second Sunday March - First Sunday November)
+        start: '12:00:00'
+        end: '21:00:00'
+        description: "EDT / Summer (DST on)"
+      dst_transition_dates:
+        start_dst: "second sunday of march"
+        end_dst: "first sunday of november"
+
+      # Kill Zones within New York Session
+      kill_zones:
+        ny_open:
+          start: "13:00:00"  # UTC
+          end: "16:00:00"    # UTC
+          priority: 1
+
+        ny_continuation:
+          start: "16:00:00"
+          end: "19:00:00"
+          priority: 2
+
+    # OVERLAP PERIODS (High Volatility Windows)
+    overlaps:
+      london_ny:
+        name: "London-NY Overlap"
+        priority: 3
+        # Will be calculated dynamically based on active sessions
+
+      asian_london:
+        name: "Asian-London Overlap"
+        priority: 4
+        # Less significant overlap
+
+  trend_filter:
+    # --- Weekly Parameters ---
+    weekly:
+      lookback_period: 13
+
+    # --- daily Parameters ---
+    daily:
+      lookback_period: 21
+
+    # --- 4-hour Parameters ---
+    h4:
+      lookback_period: 12
+
+    # --- hourly Parameters ---
+    h1:
+      lookback_period: 12
+
+  swing_filter:
+    noise_filter: 0.92
+    sw_gap_bot: 0.20
+    sw_gap_top: 0.80
+    ob_filter: 0.618
+    obs: 4
+
+  choch_filter:
+    choch_quant: 0.618
+
+  signal_filter:
+    buffer_pipette: 50
+    min_confluence: 2
+    risk_pct: 0.02
+    upper_gap: 0.999
+    lower_gap: 0.500
+
+    # list of allowed bias_alignment names
+    allowed_alignments:
+      - "bull_candidate"
+      - "bear_candidate"
+
+    # Optional minimum risk/reward ratio (NA = no filter)
+    min_risk_reward: 0.75
+
+    # if TRUE, daily overlap adds to signal_score (default FALSE)
+    score_daily_overlap: true
+
+  backtest:
+    max_holding_candles: ""   # or NA to disable time exits
+    trailing_stop:
+      trigger_pips: 900
+      step_pips: 300
+
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# PAPER TRADING (3 MONTHS MOCK TRADING TEST)
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+paper_trading:
+  currency: "GBP"
+  starting_balance: 20.00
+  min_risk_pct: 1
+  max_risk_pct: 2
+  min_win_rate: 0.65
+  minimum_months: 4
+  start_date: "2026-08-31"
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# DATABASE CONFIGURATION (SQLITE SETTINGS)
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+database:
+  db_suffix: ".sqlite"
+
+  # SQL table prefixes for different timeframes (e.g., "h1_audusd" for hourly)
+  table_prefixes:
+    journal: "trading_journal"
+    paper_trade: "paper_trading"
+
+  # Indexes to create for faster queries
+  index_column: ["date", "ticker"]
+
+  pragma:
+    journal_mode: "WAL"
+    synchronous: "NORMAL"
+
+  # Batch writing settings
+  # Rows per INSERT (reduces disk I/O)
+  batch_size: 5000
+
+  # Create database if it doesn't exist
+  create_if_not_exists: true
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# PIPELINE SETTINGS (Separate from logging)
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+pipeline:
+  # Parallel processing
+  parallel:
+    enabled: true
+    max_workers: 4
+    chunk_size: 100  # Process in chunks of 100 tickers
+
+  # Caching
+  cache:
+    enabled: true
+    directory: "cache"
+    ttl_hours: 24  # Cache time-to-live
+
+  # Retry logic
+  retry:
+    max_attempts: 3
+    backoff_seconds: [1, 5, 10]  # Exponential backoff
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# KNOWN EVENTS
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+#
+# How an event is matched to a bar:
+#   * The bar time must be inside the window: start is INCLUDED, end is NOT.
+#   * The ticker must contain one of the `currencies` (e.g. CHF matches
+#     audchf, eurchf, chfjpy ...) OR be listed in `tickers`.
+#   * An event may use `currencies`, `tickers`, or both.
+#
+# Rules for every event
+#   * Times are UTC, always in quotes: "YYYY-MM-DD HH:MM:SS"
+#   * Windows are whole days (midnight to midnight). Events near midnight or
+#     in the Asian session get one extra day, because data vendors cut the
+#     "day" at different times.
+#   * A window never creates a flag. It only relabels bars that were already
+#     flagged as anomalies, so a slightly wide window does little harm.
+#   * Add a new event by adding a new block. No code changes are needed.
+
+known_events:
+  # --- 2015 ---------------------------------------------------------------
+  - name: "SNB removes EURCHF floor"
+    start: "2015-01-15 00:00:00"
+    end: "2015-01-17 00:00:00"
+    currencies: ["CHF"]
+    note: "Swiss crash"
+
+  - name: "Bank of Canada surprise rate cut"
+    start: "2015-01-21 00:00:00"
+    end: "2015-01-23 00:00:00"
+    currencies: ["CAD"]
+    note: "Unexpected cut, CAD dropped sharply"
+
+  - name: "China sell-off"
+    start: "2015-08-24 00:00:00"
+    end: "2015-08-26 00:00:00"
+    currencies: ["JPY", "AUD"]
+    note: "Global sell-off, yen jumped"
+
+  # --- 2016 ---------------------------------------------------------------
+  - name: "Brexit vote"
+    start: "2016-06-23 00:00:00"
+    end: "2016-06-25 00:00:00"
+    currencies: ["GBP"]
+    note: "Leave wins"
+
+  - name: "Pound flash crash"
+    start: "2016-10-06 00:00:00"
+    end: "2016-10-08 00:00:00"
+    currencies: ["GBP"]
+    note: "Asian session flash crash"
+
+  - name: "US election night"
+    start: "2016-11-08 00:00:00"
+    end: "2016-11-10 00:00:00"
+    currencies: ["USD", "JPY"]
+    note: "Big moves overnight"
+
+  # --- 2019 ---------------------------------------------------------------
+  - name: "Thin-liquidity flash spike"
+    start: "2019-01-02 00:00:00"
+    end: "2019-01-04 00:00:00"
+    currencies: ["JPY", "AUD", "NZD"]
+    note: "Yen spike, AUD flash move"
+
+  # --- 2020 ---------------------------------------------------------------
+  - name: "COVID panic"
+    start: "2020-03-09 00:00:00"
+    end: "2020-03-27 00:00:00"
+    currencies: ["USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
+    tickers: ["xauusd", "xagusd", "xptusd", "xpdusd"]
+    note: "Dollar squeeze, almost every market moved"
+
+  - name: "Gold and silver record then drop"
+    start: "2020-08-05 00:00:00"
+    end: "2020-08-08 00:00:00"
+    tickers: ["xauusd", "xagusd"]
+    note: "Record highs then a sharp fall"
+
+  # --- 2021 ---------------------------------------------------------------
+  - name: "Silver squeeze"
+    start: "2021-02-01 00:00:00"
+    end: "2021-02-03 00:00:00"
+    tickers: ["xagusd"]
+    note: "Retail buying spike in silver"
+
+  # --- 2022 ---------------------------------------------------------------
+  - name: "Russia invades Ukraine"
+    start: "2022-02-24 00:00:00"
+    end: "2022-02-26 00:00:00"
+    currencies: ["EUR"]
+    tickers: ["xauusd", "xpdusd"]
+    note: "Risk-off move"
+
+  - name: "Palladium spike"
+    start: "2022-03-07 00:00:00"
+    end: "2022-03-10 00:00:00"
+    tickers: ["xpdusd"]
+    note: "Supply fears after the invasion"
+
+  - name: "Japan buys yen (September)"
+    start: "2022-09-22 00:00:00"
+    end: "2022-09-23 00:00:00"
+    currencies: ["JPY"]
+    note: "First yen buying in decades"
+
+  - name: "UK mini-budget"
+    start: "2022-09-23 00:00:00"
+    end: "2022-09-29 00:00:00"
+    currencies: ["GBP"]
+    note: "Pound record low on 26th, BoE stepped in on 28th"
+
+  - name: "Japan buys yen (October)"
+    start: "2022-10-21 00:00:00"
+    end: "2022-10-25 00:00:00"
+    currencies: ["JPY"]
+    note: "Yen buying, then reversal"
+
+  # --- 2024 ---------------------------------------------------------------
+  - name: "Japan buys yen (April-May)"
+    start: "2024-04-29 00:00:00"
+    end: "2024-05-03 00:00:00"
+    currencies: ["JPY"]
+    note: "Yen buying on 29 April and 1 May"
+
+  - name: "Suspected yen buying (July)"
+    start: "2024-07-11 00:00:00"
+    end: "2024-07-13 00:00:00"
+    currencies: ["JPY"]
+    note: "Suspected, not confirmed at the time"
+
+  - name: "Yen carry trade unwind"
+    start: "2024-08-02 00:00:00"
+    end: "2024-08-07 00:00:00"
+    currencies: ["JPY", "AUD", "NZD"]
+    note: "Biggest move on 5 August"
+
+  # --- 2025 ---------------------------------------------------------------
+  - name: "Tariff announcements and pause"
+    start: "2025-04-02 00:00:00"
+    end: "2025-04-12 00:00:00"
+    currencies: ["USD", "CHF", "JPY"]
+    tickers: ["xauusd"]
+    note: "Tariff announcements and the pause"
+
+  # --- OLDER EVENTS (switch on only if daily/weekly data goes back that far)
+  - name: "SNB sets EURCHF floor"
+    start: "2011-09-06 00:00:00"
+    end: "2011-09-08 00:00:00"
+    currencies: ["CHF"]
+    note: "Floor set at 1.20"
+
+  - name: "Silver and gold crash"
+    start: "2011-09-23 00:00:00"
+    end: "2011-09-27 00:00:00"
+    tickers: ["xagusd", "xauusd"]
+    note: "Sharp sell-off"
+
+  - name: "Gold crash"
+    start: "2013-04-12 00:00:00"
+    end: "2013-04-16 00:00:00"
+    tickers: ["xauusd", "xagusd"]
+    note: "Heavy selling in gold"
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>

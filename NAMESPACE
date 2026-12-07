@@ -10,6 +10,7 @@ export(get_result)
 export(init_paper_trading_db)
 export(insert_paper_trade)
 export(institutional_mapping)
+export(load_engine_config)
 export(market_context)
 export(save_result)
 export(signals_generator)
@@ -30,18 +31,20 @@ importFrom(DBI,
   dbListFields,
   dbRollback
 )
-importFrom(IncDTW,find_peaks)
 importFrom(RSQLite,SQLite)
 importFrom(Rcpp,sourceCpp)
 importFrom(data.table,
   as.data.table,
+  data.table,
   fcase,
   fifelse,
   rbindlist,
   set,
   setnames,
-  setorder
+  setorder,
+  setorderv
 )
+importFrom(fs,file_exists)
 importFrom(logger,
   log_debug,
   log_error,
@@ -60,5 +63,6 @@ importFrom(lubridate,
 )
 importFrom(rlang,"%||%")
 importFrom(roll,roll_quantile)
+importFrom(yaml,read_yaml)
 importFrom(zoo,na.locf)
 useDynLib(forexengine, .registration = TRUE)

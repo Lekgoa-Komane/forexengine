@@ -13,23 +13,24 @@ Imports:
     arrow,
     data.table,
     DBI,
-    IncDTW,
+    fs,
     logger,
     lubridate,
     Rcpp,
     rlang,
     roll,
     RSQLite,
+    stats,
     tidyselect,
     utils,
+    yaml,
     zoo
 Suggests: 
-    forexdatasets,
     testthat (>= 3.0.0),
     withr
 LinkingTo: 
     Rcpp
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2
 Config/testthat/edition: 3
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

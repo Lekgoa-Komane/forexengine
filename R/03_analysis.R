@@ -13,7 +13,7 @@
 #'     \item \code{exec_data} data.table containing candidate setups
 #'     \item \code{h1_data} data.table with H1 candle data
 #'   }
-#' @param config A validated configuration list from `load_config()`.
+#' @param config A validated configuration list from `load_engine_config()`.
 #'   Must contain the \code{analysis$signal_filter} section with keys
 #'   \code{min_confluence}, \code{risk_pct}, and optionally
 #'   \code{min_risk_reward}.
@@ -55,20 +55,20 @@
 #'
 #' @examples
 #' \dontrun{
-#' config <- load_config()
+#' engine_config <- load_engine_config()
 #' # After market_context()
 #' exec_list <- market_context(
 #'   weekly_anchor = weekly_anchor,
 #'   daily_insight = daily_insight,
 #'   h4_setup = h4_setup,
 #'   h1_trigger = h1_trigger,
-#'   config = config
+#'   engine_config = engine_config
 #' )
 #' signals <- signal_engine(exec_list, config)
 #' head(signals$signal_log)
 #' }
 
-signals_generator <- function(exec_list, config) {
+signals_generator <- function(exec_list, engine_config) {
   log_info("Starting signal engine: Phase 3 signal generation.")
 
   # ============================================================================
@@ -156,14 +156,14 @@ signals_generator <- function(exec_list, config) {
 
       # Minimum confluence score needed to fire a signal alert.
       # Rows scoring below this are skipped not logged.
-      min_score <- config$analysis$signal_filter$min_confluence
+      min_score <- engine_config$analysis$signal_filter$min_confluence
 
       # Risk percentage per trade noted on each signal.
       # Actual lot size is calculated at execution time from live balance.
-      risk_pct <- config$analysis$signal_filter$risk_pct
+      risk_pct <- engine_config$analysis$signal_filter$risk_pct
 
       # ---- NEW: minimum risk/reward filter (optional) ----
-      min_rr <- config$analysis$signal_filter$min_risk_reward
+      min_rr <- engine_config$analysis$signal_filter$min_risk_reward
 
       if (is.null(min_rr)) {
         min_rr <- NA_real_
@@ -432,7 +432,7 @@ signals_generator <- function(exec_list, config) {
 #'     \item \code{signal_log} data.table containing trade signals.
 #'     \item \code{h1_data} data.table with H1 candle data.
 #'   }
-#' @param config A validated configuration list from `load_config()`.
+#' @param config A validated configuration list from `load_engine_config()`.
 #'   Must contain \code{analysis$signal_filter$risk_pct},
 #'   \code{analysis$signal_filter$buffer_pipette}, and optionally
 #'   \code{analysis$backtest$max_holding_candles}.
@@ -461,10 +461,10 @@ signals_generator <- function(exec_list, config) {
 #'
 #' @examples
 #' \dontrun{
-#' config <- load_config()
+#' engine_config <- load_engine_config()
 #' # After signals_generator()
-#' signals <- signals_generator(exec_list, config)
-#' backtest_results <- backtest_analysis(signals, config)
+#' signals <- signals_generator(exec_list, engine_config)
+#' backtest_results <- backtest_analysis(signals, engine_config)
 #' head(backtest_results)
 #' }
 
@@ -569,10 +569,10 @@ backtest_analysis <- function(signal_list, config) {
 
       # Same risk percentage signal_engine() uses. This turns the R-multiple
       # result (pnl_r) into a real account percentage (pnl_pct).
-      risk_pct <- config$analysis$signal_filter$risk_pct
+      risk_pct <- engine_config$analysis$signal_filter$risk_pct
 
       # ---- NEW: optional max holding period (in H1 candles) ----
-      max_bars <- config$analysis$backtest$max_holding_candles
+      max_bars <- engine_config$analysis$backtest$max_holding_candles
 
       if (is.null(max_bars)) {
         max_bars <- NA_integer_

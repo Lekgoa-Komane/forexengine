@@ -1,531 +1,396 @@
-# ==============================================================================
-# DYNAMIC BOS / CHoCH STATE MACHINE
-# ==============================================================================
-# dynamic_bos_choch ------------------------------------------------------
+# institutional_mapping_helpres ----------------------------------------------
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# ANOMALY FLAG (one TRUE/FALSE per candle, nothing is deleted)
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 #
-# Walk one ticker's bars in chronological order and derive, per bar:
-#   prev_sh     : last confirmed swing high
-#   prev_sl     : last confirmed swing low
-#   bull_level  : currently active unbreached swing high
-#   bear_level  : currently active unbreached swing low
-#   choch_level : reversal-side level for the current trend_state
-#   choch_type  : CHoCH label - non-"no_choch" ONLY on the breach bar
-#   bos_type    : BOS label   - non-"no_bos"   ONLY on the breach bar
-#   sweep_type  : liquidity-sweep flag
-#   trend_state : "bullish" | "bearish" - the structural trend, updated
-#                 ONLY on a CHoCH event. Seeded from the first non-NA,
-#                 non-range bias seen in the ticker.
-#
-# Semantics
-#   * A confirmed swing replaces the previous candidate on that side.
-#   * Both sides are tracked independently and simultaneously.
-#   * A breach is only an event if the close moves more than vol_thresh
-#     away from the level.
-#   * After a breach the level is cleared; a fresh swing must confirm
-#     before a new event can fire on that side.
-#
-# Label rule (uses internal trend_state, NOT bias[i])
-#   * close > active_up and trend_state == "bearish" -> bull_choch
-#   * close > active_up and trend_state == "bullish" -> bull_bos
-#   * close < active_dn and trend_state == "bullish" -> bear_choch
-#   * close < active_dn and trend_state == "bearish" -> bear_bos
-# trend_state flips ONLY on a CHoCH, never on a BOS.
-
-compute_dynamic_bos_choch <- function(dt, choch_quant, dbg_bars = NULL) {
-  n <- nrow(dt)
-
-  # ---- Pre-allocated outputs -------------------------------------------
-  prev_sh_out <- rep(NA_real_, n)
-  prev_sl_out <- rep(NA_real_, n)
-  bull_lvl_out <- rep(NA_real_, n)
-  bear_lvl_out <- rep(NA_real_, n)
-  choch_lvl_out <- rep(NA_real_, n)
-  choch_typ_out <- rep("no_choch", n)
-  bos_typ_out <- rep("no_bos", n)
-  sweep_out <- rep(NA_character_, n)
-  trend_state_out <- rep(NA_character_, n) # <-- new
-
-  # ---- Local bindings --------------------------------------------------
-  hi <- dt$high
-  lo <- dt$low
-  cl <- dt$close
-  sh <- dt$swing_high
-  sl <- dt$swing_low
-  bias <- dt$bias
-  vol <- dt$volatility
-
-  vol_thresh <- quantile(vol, choch_quant, na.rm = TRUE)
-
-  # ---- Running state ---------------------------------------------------
-  last_sh <- NA_real_
-  last_sl <- NA_real_
-  active_up <- NA_real_
-  active_dn <- NA_real_
-  range_hi <- NA_real_
-  range_lo <- NA_real_
-  mode <- NA_character_ # "trend" | "range"
-  trend_state <- NA_character_ # "bullish" | "bearish"  (internal)
-
-  dbg <- !is.null(dbg_bars)
-
-  for (i in seq_len(n)) {
-    # --- 0. Seed trend_state from the first non-NA, non-range bias -----
-    # Done once per ticker. After this, trend_state flips ONLY on a
-    # CHoCH event, so bias changes are ignored for label purposes.
-    if (
-      is.na(trend_state) &&
-        !is.na(bias[i]) &&
-        bias[i] %in% c("bullish", "bearish")
-    ) {
-      trend_state <- bias[i]
-    }
-
-    # --- 1. New swing confirmation --------------------------------------
-    new_sh <- !is.na(sh[i]) && (is.na(last_sh) || sh[i] != last_sh)
-    new_sl <- !is.na(sl[i]) && (is.na(last_sl) || sl[i] != last_sl)
-
-    if (new_sh) {
-      last_sh <- sh[i]
-      if (!is.na(mode) && mode == "trend") {
-        active_up <- sh[i]
-      } else if (!is.na(mode) && mode == "range") {
-        range_hi <- max(range_hi, sh[i], na.rm = TRUE)
-      }
-    }
-    if (new_sl) {
-      last_sl <- sl[i]
-      if (!is.na(mode) && mode == "trend") {
-        active_dn <- sl[i]
-      } else if (!is.na(mode) && mode == "range") {
-        range_lo <- min(range_lo, sl[i], na.rm = TRUE)
-      }
-    }
-
-    # --- 2. Mode transitions --------------------------------------------
-    new_mode <- if (is.na(bias[i])) {
-      NA_character_
-    } else if (bias[i] == "range") {
-      "range"
-    } else {
-      "trend"
-    }
-
-    if (!is.na(new_mode) && (is.na(mode) || new_mode != mode)) {
-      if (new_mode == "range") {
-        range_hi <- last_sh
-        range_lo <- last_sl
-      } else {
-        active_up <- last_sh
-        active_dn <- last_sl
-        range_hi <- NA_real_
-        range_lo <- NA_real_
-      }
-      mode <- new_mode
-    }
-
-    # --- 3. Snapshot per-bar state --------------------------------------
-    prev_sh_out[i] <- last_sh
-    prev_sl_out[i] <- last_sl
-    bull_lvl_out[i] <- active_up
-    bear_lvl_out[i] <- active_dn
-    trend_state_out[i] <- trend_state # <-- new
-
-    # --- 4. Optional diagnostic -----------------------------------------
-    if (dbg && i %in% dbg_bars) {
-      cat(sprintf(
-        "bar %5d  mode=%-5s bias=%-8s trend_state=%-8s  bull=%-10s bear=%-10s  cl=%-10s\n",
-        i,
-        ifelse(is.na(mode), "NA", mode),
-        ifelse(is.na(bias[i]), "NA", bias[i]),
-        ifelse(is.na(trend_state), "NA", trend_state),
-        ifelse(is.na(active_up), "NA", format(active_up, digits = 8)),
-        ifelse(is.na(active_dn), "NA", format(active_dn, digits = 8)),
-        format(cl[i], digits = 8)
-      ))
-    }
-
-    # --- 5. Liquidity sweep detection -----------------------------------
-    if (!is.na(last_sh) && hi[i] > last_sh && cl[i] < last_sh) {
-      sweep_out[i] <- "bull_liq_sweep"
-    } else if (!is.na(last_sl) && lo[i] < last_sl && cl[i] > last_sl) {
-      sweep_out[i] <- "bear_liq_sweep"
-    }
-
-    # --- 6. Breach detection (trend mode) -------------------------------
-    if (!is.na(mode) && mode == "trend") {
-      # Bull-side breach: label from trend_state, not bias[i]
-      if (!is.na(active_up) && cl[i] > active_up) {
-        move <- log(cl[i] / active_up) * 100
-        if (move > vol_thresh) {
-          if (!is.na(trend_state) && trend_state == "bearish") {
-            choch_typ_out[i] <- "bull_choch"
-            trend_state <- "bullish" # flip
-          } else {
-            bos_typ_out[i] <- "bull_bos"
-          }
-          choch_lvl_out[i] <- active_up
-          active_up <- NA_real_
-          next
-        }
-      }
-
-      # Bear-side breach: label from trend_state, not bias[i]
-      if (!is.na(active_dn) && cl[i] < active_dn) {
-        move <- log(cl[i] / active_dn) * 100
-        if (move < -vol_thresh) {
-          if (!is.na(trend_state) && trend_state == "bullish") {
-            choch_typ_out[i] <- "bear_choch"
-            trend_state <- "bearish" # flip
-          } else {
-            bos_typ_out[i] <- "bear_bos"
-          }
-          choch_lvl_out[i] <- active_dn
-          active_dn <- NA_real_
-          next
-        }
-      }
-    } else if (!is.na(mode) && mode == "range") {
-      # --- 7. Breach detection (range mode) -----------------------------
-      # Range breakout does NOT flip trend_state - it seeds the next
-      # trend_state on the following bar via step 0 (bias will be
-      # directional once the breakout is confirmed).
-      if (!is.na(range_hi) && cl[i] > range_hi) {
-        move <- log(cl[i] / range_hi) * 100
-        if (move > vol_thresh) {
-          bos_typ_out[i] <- "bull_range_bos"
-          choch_lvl_out[i] <- range_hi
-          range_hi <- NA_real_
-          range_lo <- NA_real_
-          next
-        }
-      }
-      if (!is.na(range_lo) && cl[i] < range_lo) {
-        move <- log(cl[i] / range_lo) * 100
-        if (move < -vol_thresh) {
-          bos_typ_out[i] <- "bear_range_bos"
-          choch_lvl_out[i] <- range_lo
-          range_hi <- NA_real_
-          range_lo <- NA_real_
-          next
-        }
-      }
-    }
-
-    # --- 8. Default choch_level = reversal-side level for trend_state ---
-    if (is.na(choch_lvl_out[i])) {
-      if (!is.na(mode) && mode == "range") {
-        choch_lvl_out[i] <- if (!is.na(range_hi)) range_hi else range_lo
-      } else if (!is.na(trend_state) && trend_state == "bullish") {
-        choch_lvl_out[i] <- active_dn
-      } else if (!is.na(trend_state) && trend_state == "bearish") {
-        choch_lvl_out[i] <- active_up
-      } else {
-        choch_lvl_out[i] <- if (!is.na(active_up)) active_up else active_dn
-      }
-    }
+# Rolling median that works on any group size and never forks
+#' @noRd
+roll_med <- function(x, win_sz) {
+  n <- length(x)
+  # window can't be bigger than the data
+  win_sz <- min(win_sz, if (n %% 2 == 0) n - 1 else n)
+  if (win_sz < 3) {
+    return(rep(NA_real_, n))
   }
-
-  list(
-    prev_sh = prev_sh_out,
-    prev_sl = prev_sl_out,
-    bull_level = bull_lvl_out,
-    bear_level = bear_lvl_out,
-    choch_level = choch_lvl_out,
-    choch_type = choch_typ_out,
-    bos_type = bos_typ_out,
-    sweep_type = sweep_out,
-    trend_state = trend_state_out # <-- new
-  )
+  runmed(x, k = win_sz, endrule = "keep")
 }
 
-################################################################################
+# A candle is an anomaly when it is much bigger than normal AND has a big gap
+# or a big wick. Same rules as before: step 2 only moves them, nothing changed.
+#
+# Takes `dt` (ticker, open, high, low, close, volatility, in time order).
+# Gives back a TRUE/FALSE vector, one value per row of `dt`, same order.
+#' @noRd
+flag_anomalies <- function(dt, time_frame, lookback, k = 10) {
+  # win must be ODD
+  win <- if (lookback %% 2 == 0) lookback - 1L else as.integer(lookback)
 
-# Institutional Mapping ---------------------------------------------------
+  # Work on a small copy so no helper columns are added to `dt`
+  st <- dt[, .(ticker, open, high, low, close, volatility, flat_bar)]
 
-#' Perform institutional mapping for one timeframe
-#'
-#' Applies Smart Money Concepts (SMC) analysis to a single timeframe dataset.
-#' The function detects swing points, establishes bias, computes fair value
-#' gaps (FVG), order blocks (OB), Break of Structure (BOS), Change of
-#' Character (ChoCH), and liquidity levels. It also builds a unified registry
-#' of zones, handles mitigation and invalidation, and constructs a Draw on
-#' Liquidity (DOL) table. For H1, it additionally assigns session labels and
-#' kill zones.
-#'
-#' @param dt A `data.table` with columns required for the chosen
-#'   timeframe. Must include a date column `date_time`, OHLC prices,
-#'   `timeframe`, `ticker`, and `asset_class`.
-#' @param config A validated configuration list from `load_config()`.
-#'   Must contain `analysis` section with trend filters, swing filters,
-#'   session definitions, and other parameters.
-#'
-#' @return A named list with four elements:
-#'   \itemize{
-#'     \item `{timeframe}_data` - the original data.table enriched with SMC columns.
-#'     \item `{timeframe}_registry` - registry of all zones (swing, FVG, OB).
-#'     \item `{timeframe}_dol_table` - Draw on Liquidity search table.
-#'     \item `swings` - swing point details used during analysis.
-#'   }
-#'   The actual names depend on the input timeframe (e.g., `weekly_data`,
-#'   `weekly_registry`, `weekly_dol_table`).
-#'
-#' @import data.table
-#' @importFrom logger log_info log_error log_warn log_debug
-#' @importFrom rlang %||%
-#' @importFrom IncDTW find_peaks
-#' @importFrom zoo na.locf
-#' @importFrom roll roll_quantile
-#' @useDynLib forexengine, .registration = TRUE
-#' @importFrom Rcpp sourceCpp
-#' @importFrom lubridate ceiling_date floor_date days minutes hours weeks make_date
-#' @export
-#'
-#' @examples
-#' \dontrun{
-#' config <- forexdatasets::load_config()
-#' weekly_result <- institutional_mapping(weekly_data, config)
-#' names(weekly_result)
-#' }
+  # Bar size, gap from last close, and each wick (all in %)
+  st[,
+    `:=`(
+      gap_pct = signif(
+        abs(
+          log(
+            pmax(open, .Machine$double.xmin) /
+              pmax(shift(close), .Machine$double.xmin)
+          ) *
+            100
+        ),
+        4
+      ),
+      up_wick_pct = signif(
+        log(
+          pmax(high, .Machine$double.xmin) /
+            pmax(open, close, .Machine$double.xmin)
+        ) *
+          100,
+        4
+      ), # catches bad highs
+      lo_wick_pct = signif(
+        log(
+          pmin(open, close, .Machine$double.xmax) /
+            pmax(low, .Machine$double.xmin)
+        ) *
+          100,
+        4
+      ) # catches bad lows
+    ),
+    by = ticker
+  ]
 
-institutional_mapping <- function(dt, config) {
+  # "Normal" size for each ticker = rolling median (shifted by 1 bar)
+  st[
+    !flat_bar &
+      !is.na(volatility) &
+      !is.na(gap_pct) &
+      !is.na(up_wick_pct) &
+      !is.na(lo_wick_pct),
+    `:=`(
+      med_vol = shift(roll_med(volatility, win)),
+      med_gap = shift(roll_med(gap_pct, win)),
+      med_up = shift(roll_med(up_wick_pct, win)),
+      med_lo = shift(roll_med(lo_wick_pct, win))
+    ),
+    by = ticker
+  ]
+
+  # Limits, with a floor so quiet periods don't make them too tiny
+  st[, `:=`(
+    limit = k * pmax(med_vol, 0.02),
+    limit_gap = k * pmax(med_gap, 0.01),
+    limit_up = k * pmax(med_up, 0.01),
+    limit_lo = k * pmax(med_lo, 0.01)
+  )]
+
+  st[,
+    is_anomaly := fcoalesce(
+      (volatility > limit & gap_pct > limit_gap) |
+        (volatility > limit & up_wick_pct > limit_up) |
+        (volatility > limit & lo_wick_pct > limit_lo),
+      FALSE
+    )
+  ]
+
+  st$is_anomaly
+}
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# BAR LABEL (one text label per candle, nothing is deleted or changed)
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+#
+# Gives every candle one label, the first that fits:
+#   flat    : flat_bar is TRUE (nothing traded)
+#   event   : flagged as odd (is_anomaly) AND it passes one of two tests
+#               1. other tickers: another flagged ticker on the SAME bar
+#                  shares a currency with it (audchf and eurchf share CHF)
+#               2. known events: the bar overlaps a window in `known_events`
+#                  and the ticker matches that event's currencies or tickers
+#   anomaly : flagged as odd, but neither test passes
+#   normal  : not flagged
+#
+# Both tests only look at the same bar, so they add no lookahead. (The known
+# events list is hindsight by nature, which is fine for a label.)
+#
+# Takes `dt` (date_time, ticker, flat_bar, is_anomaly), the `time_frame`
+# ("weekly", "daily", "h4" or "h1") and the `known_events` table made by
+# load_engine_config(). Gives back a character vector, one value per row of
+# `dt`, same order.
+#' @noRd
+label_bars <- function(dt, time_frame, known_events) {
+  # Bar length in seconds: a bar covers [date_time, date_time + bar_len)
+  bar_len <- switch(
+    time_frame,
+    h1 = 3600,
+    h4 = 4 * 3600,
+    daily = 86400,
+    weekly = 7 * 86400,
+    stop("Unknown time_frame for bar labels: ", time_frame)
+  )
+
+  flat <- fcoalesce(dt$flat_bar, FALSE)
+  odd <- fcoalesce(dt$is_anomaly, FALSE) & !flat
+
+  label <- fcase(flat, "flat", odd, "anomaly", default = "normal")
+
+  flagged <- which(odd)
+  if (length(flagged) == 0L) {
+    return(label)
+  }
+
+  # Flagged bars only (small), with the start and end of each bar
+  fl <- data.table(
+    row = flagged,
+    ticker = tolower(dt$ticker[flagged]),
+    bar_start = as.POSIXct(dt$date_time[flagged], tz = "UTC")
+  )
+  fl[, bar_end := bar_start + bar_len]
+
+  # Each ticker is two currencies: audchf -> AUD + CHF, xauusd -> XAU + USD
+  fl[, `:=`(
+    ccy_1 = toupper(substr(ticker, 1, 3)),
+    ccy_2 = toupper(substr(ticker, 4, 6))
+  )]
+  fl_long <- melt(
+    fl,
+    id.vars = c("row", "ticker", "bar_start", "bar_end"),
+    measure.vars = c("ccy_1", "ccy_2"),
+    value.name = "ccy"
+  )
+
+  # TEST 1: another flagged ticker on the same bar shares a currency
+  fl_long[, n_tickers := uniqueN(ticker), by = .(bar_start, ccy)]
+  cross_rows <- unique(fl_long[n_tickers >= 2L, row])
+
+  # TEST 2: the bar overlaps a known event window and the ticker matches
+  ev_ccy <- known_events[,
+    .(ccy = unlist(currencies)),
+    by = .(name, start, end)
+  ]
+  ev_tkr <- known_events[,
+    .(ticker = unlist(tickers)),
+    by = .(name, start, end)
+  ]
+
+  # (bar starts before the window ends) and (bar ends after it starts)
+  hit_ccy <- ev_ccy[
+    fl_long,
+    on = .(ccy, start < bar_end, end > bar_start),
+    nomatch = NULL,
+    .(row = i.row)
+  ]
+  hit_tkr <- ev_tkr[
+    fl,
+    on = .(ticker, start < bar_end, end > bar_start),
+    nomatch = NULL,
+    .(row = i.row)
+  ]
+  listed_rows <- unique(c(hit_ccy$row, hit_tkr$row))
+
+  event_rows <- union(cross_rows, listed_rows)
+  label[event_rows] <- "event"
+
+  # Discovery: events found by test 1 that sit outside every known window.
+  # Review them and add the real ones to engine_config.yml.
+  unlisted <- fl[row %in% setdiff(cross_rows, listed_rows)]
+  if (nrow(unlisted) > 0L) {
+    log_info(
+      paste0(
+        time_frame,
+        " bars flagged on related tickers but not in known_events: ",
+        nrow(unlisted),
+        " (first 20: ",
+        paste0(
+          head(unlisted$ticker, 20),
+          " ",
+          format(head(unlisted$bar_start, 20), "%Y-%m-%d %H:%M", tz = "UTC"),
+          collapse = "; "
+        ),
+        ")"
+      )
+    )
+  }
+
+  label_counts <- table(label)
   log_info(
     paste0(
-      "Starting ",
-      unique(dt$timeframe),
-      "_data institutional mapping."
-    )
-  )
-
-  # ============================================================================
-  # 1. INPUT VALIDATION & SETUP
-  # ============================================================================
-  time_frame <- unique(dt$timeframe)
-
-  allowed <- c("Currency_Pairs", "Metals")
-  bad <- setdiff(unique(dt$asset_class), allowed)
-  if (length(bad) > 0) {
-    stop(
+      time_frame,
+      " bar labels: ",
       paste0(
-        time_frame,
-        "_data institutional_mapping got unsupported asset classes: "
-      ),
-      paste(bad, collapse = ", "),
-      call. = FALSE
-    )
-  }
-
-  # 1. Store the dynamic name string in a variable
-  registry <- paste0(time_frame, "_registry")
-
-  # 1. Store the dynamic name string in a variable
-  dol_table <- paste0(time_frame, "_dol_table")
-
-  if (!inherits(dt, "data.table")) {
-    log_error(
-      paste0(
-        "Input",
-        time_frame,
-        "_data must be a data.table."
+        names(label_counts),
+        "=",
+        as.integer(label_counts),
+        collapse = ", "
       )
     )
-    stop(
-      paste0(
-        time_frame,
-        "_data must be a data.table."
-      )
-    )
+  )
+
+  label
+}
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# SWING PEAKS
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# Is each bar the highest (or lowest) in a window of `w` bars on each side?
+# Ties count, so equal highs/lows are both kept (the dedup later collapses
+# them to one swing). The first and last `w` bars can never be swings
+# because they do not have a full window yet.
+#' @noRd
+is_swing_peak <- function(x, w, get_min = FALSE) {
+  if (get_min) {
+    x <- -x
   }
-
-  required_cols <- if (time_frame %in% c("h1", "h4")) {
-    c(
-      "date_time",
-      "open",
-      "high",
-      "low",
-      "close",
-      "timeframe",
-      "ticker",
-      "asset_class"
-    )
-  } else {
-    c(
-      "date_time",
-      "open",
-      "high",
-      "low",
-      "close",
-      "volume",
-      "open_interest",
-      "timeframe",
-      "ticker",
-      "asset_class"
-    )
+  n <- length(x)
+  if (n < 2 * w + 1) {
+    return(rep(FALSE, n))
   }
+  rm <- roll::roll_max(x, width = 2 * w + 1, min_obs = 2 * w + 1)
+  ctr <- c(rep(NA_real_, w), rm[(2 * w + 1):n], rep(NA_real_, w))
+  out <- !is.na(ctr) & x == ctr
+  out[is.na(out)] <- FALSE
+  out
+}
 
-  missing <- setdiff(
-    required_cols,
-    names(dt)
-  )
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# SWING BIAS (backward-looking only)
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+#
+# Works on ONE ticker's swings, in time order (one row per swing, after the
+# dedup, so highs and lows alternate). For each swing it says what the market
+# looks like AS OF that swing, using only that swing and the ones before it.
+#
+# Inputs (all the same length, one value per swing)
+#   swing_type : "high" or "low"
+#   structure  : "HH", "LH", "LL" or "HL"  (NA for the first swings)
+#   sw_gap     : % move versus the previous swing of the same type (log * 100)
+#
+# Rules (the first one that matches wins)
+#   bullish : a higher high (HH) whose move is BIG
+#   bearish : a lower low (LL) whose move is BIG
+#   range   : this swing and the two before it are all QUIET
+#   NA      : no rule fired. The caller carries the last bias forward.
+#
+# BIG and QUIET come from the moves seen BEFORE this swing:
+#   q_pos : the `q_bot` quantile of earlier HH moves (a move of at least this
+#           much up is BIG)
+#   q_neg : the `q_top` quantile of earlier LL moves (a move of at least this
+#           much down is BIG)
+#   QUIET : strictly between q_neg and q_pos
+# Until `min_obs` earlier HH moves AND `min_obs` earlier LL moves exist, the
+# thresholds are NA and no rule can fire.
 
-  if (length(missing) > 0) {
-    stop(
-      sprintf(
-        "Missing columns: %s",
-        paste(missing, collapse = ", ")
+#' @noRd
+expanding_quantile <- function(x, p, min_obs) {
+  n <- length(x)
+  out <- rep(NA_real_, n)
+  seen <- numeric(n)
+  n_seen <- 0L
+  for (i in seq_len(n)) {
+    # the threshold for swing i uses only the values from swings BEFORE i
+    if (n_seen >= min_obs) {
+      out[i] <- stats::quantile(
+        seen[seq_len(n_seen)],
+        probs = p,
+        names = FALSE,
+        type = 7
       )
-    )
-  }
-
-  if (
-    is.null(
-      config$analysis$trend_filter[[time_frame]]$lookback_period
-    )
-  ) {
-    stop(
-      "config missing required sections: 'lookback_period'"
-    )
-  }
-
-  dt[,
-    `:=`(row_id = rowid(ticker))
-  ][, `:=`(join_date = date_time), by = .(asset_class, ticker)]
-
-  data.table::setkeyv(
-    dt,
-    c("asset_class", "ticker", "date_time", "join_date")
-  )
-
-  # ============================================================================
-  # PRE-DEFINE TREND FILTERS (from config)
-  # ============================================================================
-  log_info(
-    paste0("Pre-defining ", time_frame, " trend filters")
-  )
-
-  # Select the appropriate config section based on data_type
-  lookback <- switch(
-    time_frame,
-    "weekly" = config$analysis$trend_filter[[time_frame]]$lookback_period %||%
-      13L,
-    "daily" = config$analysis$trend_filter[[time_frame]]$lookback_period %||%
-      21L,
-    "h4" = config$analysis$trend_filter[[time_frame]]$lookback_period %||% 12L,
-    "h1" = config$analysis$trend_filter[[time_frame]]$lookback_period %||% 12L
-  )
-
-  # Swings constants
-  noise_quant <- config$analysis$swing_filter$noise_filter %||% 0.92
-  sw_quant_bot <- config$analysis$swing_filter$sw_gap_bot %||% 0.25
-  sw_quant_top <- config$analysis$swing_filter$sw_gap_top %||% 0.75
-
-  # fvg constants
-  bot_quant <- config$analysis$trend_filter$signal_filter$lower_gap %||% 0.500
-  top_quant <- config$analysis$trend_filter$signal_filter$upper_gap %||% 0.999
-
-  # OB constant
-  ob_quant <- config$analysis$swing_filter$ob_filter %||% 0.618
-
-  # CHoCH constant
-  choch_quant <- config$analysis$choch_filter$choch_quant %||% 0.618
-
-  # Session time ranges
-  sess_config <- config$analysis$sessions
-
-  asian_start <- data.table::as.ITime(sess_config$asian$start)
-  asian_end <- data.table::as.ITime(sess_config$asian$end)
-
-  lon_std_start <- data.table::as.ITime(sess_config$london$standard_time$start)
-  lon_std_end <- data.table::as.ITime(sess_config$london$standard_time$end)
-  lon_dst_start <- data.table::as.ITime(sess_config$london$daylight_time$start)
-  lon_dst_end <- data.table::as.ITime(sess_config$london$daylight_time$end)
-
-  ny_std_start <- data.table::as.ITime(sess_config$newyork$standard_time$start)
-  ny_std_end <- data.table::as.ITime(sess_config$newyork$standard_time$end)
-  ny_dst_start <- data.table::as.ITime(sess_config$newyork$daylight_time$start)
-  ny_dst_end <- data.table::as.ITime(sess_config$newyork$daylight_time$end)
-
-  # Kill zone times (first kill zone from each session)
-  lon_kz_start <- data.table::as.ITime(
-    sess_config$london$kill_zones$london_open$start
-  )
-  lon_kz_end <- data.table::as.ITime(
-    sess_config$london$kill_zones$london_open$end
-  )
-  ny_kz_start <- data.table::as.ITime(
-    sess_config$newyork$kill_zones$ny_open$start
-  )
-  ny_kz_end <- data.table::as.ITime(sess_config$newyork$kill_zones$ny_open$end)
-
-  # ============================================================================
-  # VECTORIZED METRIC COMPUTATION (by-group)
-  # ============================================================================
-  tryCatch(
-    {
-      log_info(
-        "Computing metrics for dt across {n} tickers with vectorized operations",
-        n = length(unique(dt$ticker))
-      )
-
-      double_xmin <- .Machine$double.xmin
-
-      dt[,
-        `:=`(
-          # Handle intra-candle log return safely
-          body_return = signif(
-            log(
-              pmax(close, double_xmin) /
-                pmax(open, double_xmin)
-            ) *
-              100,
-            4
-          ),
-
-          # Handle intra-candle volatility safely
-          volatility = signif(
-            log(
-              pmax(high, double_xmin) /
-                pmax(low, double_xmin)
-            ) *
-              100,
-            4
-          ),
-
-          # Time-series log_return: Correctly handles continuity
-          return = signif(
-            log(
-              pmax(close, double_xmin) /
-                pmax(shift(close, 1), double_xmin)
-            ) *
-              100,
-            4
-          )
-        ),
-        by = .(asset_class, ticker)
-      ][,
-        `:=`(
-          body_ratio = signif(
-            (abs(body_return) / volatility),
-            4
-          )
-        ),
-        by = .(asset_class, ticker)
-      ]
-
-      log_info(
-        "Completed metric computation for new records across {n} tickers",
-        n = length(unique(dt$ticker))
-      )
-    },
-    error = function(e) {
-      log_warn(paste0("metrics computation failed", e$message))
-      stop(e)
     }
+    if (!is.na(x[i])) {
+      n_seen <- n_seen + 1L
+      seen[n_seen] <- x[i]
+    }
+  }
+  out
+}
+
+#' @noRd
+compute_swing_bias <- function(
+  swing_type,
+  structure,
+  sw_gap,
+  q_bot,
+  q_top,
+  min_obs = 8L
+) {
+  n <- length(sw_gap)
+  out <- rep(NA_character_, n)
+  if (n == 0L) {
+    return(out)
+  }
+
+  pos_moves <- ifelse(
+    swing_type == "high" & !is.na(sw_gap) & sw_gap > 0,
+    sw_gap,
+    NA_real_
+  )
+  neg_moves <- ifelse(
+    swing_type == "low" & !is.na(sw_gap) & sw_gap < 0,
+    sw_gap,
+    NA_real_
   )
 
-  # ============================================================================
-  # 2. CORE LOGIC (Swing points, Bias, FVG, O.Blocks, POIs, Mitigation, D.O.L)
-  # ============================================================================
-  swings <- tryCatch(
+  q_pos <- expanding_quantile(pos_moves, q_bot, min_obs)
+  q_neg <- expanding_quantile(neg_moves, q_top, min_obs)
+
+  quiet <- function(x) {
+    !is.na(x) & !is.na(q_pos) & !is.na(q_neg) & x > q_neg & x < q_pos
+  }
+
+  is_range <- quiet(sw_gap) &
+    quiet(data.table::shift(sw_gap, 1L)) &
+    quiet(data.table::shift(sw_gap, 2L))
+  is_bear <- !is.na(structure) &
+    structure == "LL" &
+    !is.na(sw_gap) &
+    !is.na(q_neg) &
+    sw_gap <= q_neg
+  is_bull <- !is.na(structure) &
+    structure == "HH" &
+    !is.na(sw_gap) &
+    !is.na(q_pos) &
+    sw_gap >= q_pos
+
+  # the three rules cannot overlap, but assign weakest first to be safe
+  out[is_range] <- "range"
+  out[is_bear] <- "bearish"
+  out[is_bull] <- "bullish"
+  out
+}
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# SWINGS + BIAS FOR ONE TIMEFRAME
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+#
+# Finds the swing highs/lows in ONE pass (flagged candles are ignored, not
+# deleted), removes duplicate swings, works out HH/LH/LL/HL and the bias of
+# each swing.
+#
+# Takes (nothing is changed on `dt`; it works on a copy)
+#   dt           : bar data with date_time, open, high, low, close,
+#                  body_return, volatility, ticker, asset_class and
+#                  is_anomaly (TRUE/FALSE, made by flag_anomalies())
+#   time_frame   : "weekly", "daily", "h4" or "h1"
+#   lookback     : bars on each side that make a swing
+#   sw_quant_bot : lower quantile for BIG / QUIET moves (bias)
+#   sw_quant_top : upper quantile for BIG / QUIET moves (bias)
+#   sw_min_obs   : moves needed before bias can fire
+#
+# Gives back ONE data.table, one row per kept swing, with columns
+#   date_time, swing_high, swing_low, prev_sh, prev_sl, swing_price, sw_gap,
+#   swing_type, structure, bias, ticker, asset_class, swing_time, confirm_time
+#
+#' @noRd
+compute_swings_and_bias <- function(
+  dt,
+  time_frame,
+  lookback,
+  sw_quant_bot,
+  sw_quant_top,
+  sw_min_obs
+) {
+  tryCatch(
     {
       log_info(
         paste0(
@@ -540,8 +405,8 @@ institutional_mapping <- function(dt, config) {
         )
       )
 
-      # We use IncDTW's find_peaks function to identify swing highs and lows
-      # based on the specified lookback period.
+      # ONE PASS on ALL candles. Real market events (SNB 2015, flash
+      # crashes, ...) stay in the data, so nothing is ignored or deleted here.
       dt_filtered <- tryCatch(
         {
           log_info(paste0(
@@ -558,25 +423,31 @@ institutional_mapping <- function(dt, config) {
             "close",
             "body_return",
             "volatility",
+            "flat_bar",
             "ticker",
             "asset_class"
           )
 
           dt_filtered <- dt[, ..dt_cols]
 
-          # We use IncDTW's find_peaks function to identify swing highs and lows
-          # based on the specified lookback period.
           dt_filtered[,
             `:=`(
               swing_high = fifelse(
-                seq_len(.N) %in%
-                  IncDTW::find_peaks(high, lookback, get_min = FALSE),
+                is_swing_peak(
+                  fifelse(flat_bar, .Machine$double.xmin, high),
+                  lookback
+                ) &
+                  !flat_bar,
                 high,
                 NA_real_
               ),
               swing_low = fifelse(
-                seq_len(.N) %in%
-                  IncDTW::find_peaks(low, lookback, get_min = TRUE),
+                is_swing_peak(
+                  fifelse(flat_bar, .Machine$double.xmax, low),
+                  lookback,
+                  get_min = TRUE
+                ) &
+                  !flat_bar,
                 low,
                 NA_real_
               )
@@ -586,201 +457,6 @@ institutional_mapping <- function(dt, config) {
 
           # We then assign a unified 'swing_price' and 'swing_type' for
           # easier processing.
-          dt_filtered[,
-            `:=`(
-              swing_type = fifelse(
-                !is.na(swing_high),
-                "high",
-                fifelse(
-                  !is.na(swing_low),
-                  "low",
-                  NA_character_
-                )
-              )
-            ),
-            by = .(asset_class, ticker)
-          ]
-
-          log_info(paste0(time_frame, " swing points detected successfully"))
-
-          dt_filtered[]
-        },
-        error = function(e) {
-          log_error(paste0(
-            "Error in detecting ",
-            time_frame,
-            " swing points: ",
-            e$message
-          ))
-          stop(e)
-        }
-      )
-
-      # Detection & removal of anomalies, which are candle that obscure price
-      tryCatch(
-        {
-          log_info("Starting the detection & removal of anomalies")
-
-          window_size <- switch(
-            time_frame,
-            "weekly" = lookback,
-            "daily" = lookback,
-            "h4" = lookback + 1L,
-            "h1" = lookback + 1L
-          )
-
-          # Rolling median that works on any group size and never forks
-          roll_med <- function(x, win_sz) {
-            x <- fifelse(is.na(x), 0, x) # runmed can't take NA
-            n <- length(x)
-            win_sz <- min(win_sz, if (n %% 2 == 0) n - 1 else n) # window can't be bigger than the data
-            if (win_sz < 3) {
-              return(rep(NA_real_, n))
-            }
-            runmed(x, k = win_sz, endrule = "keep")
-          }
-
-          flag_anomalies <- function(st, k = 10, win = window_size) {
-            # win must be ODD
-            # setorder(st, ticker, date_time)
-
-            # Bar size, gap from last close, and each wick (all in %)
-            st[,
-              `:=`(
-                gap_pct = signif(
-                  abs(
-                    log(
-                      pmax(open, .Machine$double.xmin) /
-                        pmax(shift(close), .Machine$double.xmin)
-                    ) *
-                      100
-                  ),
-                  4
-                ),
-                up_wick_pct = signif(
-                  log(
-                    pmax(high, .Machine$double.xmin) /
-                      pmax(open, close, .Machine$double.xmin)
-                  ) *
-                    100,
-                  4
-                ), # catches bad highs
-                lo_wick_pct = signif(
-                  log(
-                    pmin(open, close, .Machine$double.xmax) /
-                      pmax(low, .Machine$double.xmin)
-                  ) *
-                    100,
-                  4
-                ) # catches bad lows
-              ),
-              by = ticker
-            ]
-
-            # "Normal" size for each ticker = rolling median (shifted by 1 bar)
-            st[,
-              `:=`(
-                med_vol = shift(roll_med(volatility, win)),
-                med_gap = shift(roll_med(gap_pct, win)),
-                med_up = shift(roll_med(up_wick_pct, win)),
-                med_lo = shift(roll_med(lo_wick_pct, win))
-              ),
-              by = ticker
-            ]
-
-            # Limits, with a floor so quiet periods don't make them too tiny
-            st[, `:=`(
-              limit = k * pmax(med_vol, 0.02),
-              limit_up = k * pmax(med_up, 0.01),
-              limit_lo = k * pmax(med_lo, 0.01)
-            )]
-
-            st[,
-              is_anomaly := fcoalesce(
-                (volatility > limit & gap_pct > limit) |
-                  (volatility > limit & up_wick_pct > limit_up) |
-                  (volatility > limit & lo_wick_pct > limit_lo),
-                FALSE
-              )
-            ]
-            st[]
-          }
-
-          dt_filtered <- flag_anomalies(dt_filtered, k = 10, win = window_size)
-
-          log_info(paste0(
-            time_frame,
-            " anomalies detected & removed successfully"
-          ))
-
-          dt_filtered[]
-        },
-        error = function(e) {
-          log_error(paste0(
-            "Error in detecting & removing ",
-            time_frame,
-            " anomalies: ",
-            e$message
-          ))
-          stop(e)
-        }
-      )
-
-      # Use IncDTW's find_peaks function to identify swing highs and lows
-      # based on the specified lookback period after removing anomalies.
-      tryCatch(
-        {
-          log_info(paste0(
-            "Starting the detection of ",
-            time_frame,
-            " swing points after removing anomalies"
-          ))
-
-          dt_cols <- c(
-            "date_time",
-            "open",
-            "high",
-            "low",
-            "close",
-            "body_return",
-            "volatility",
-            "ticker",
-            "asset_class"
-          )
-
-          dt_filtered <- if (time_frame == "daily") {
-            dt_filtered[
-              !(is_anomaly == TRUE &
-                !is.na(swing_type)) &
-                !(ticker == "audcad" &
-                  date_time == as.POSIXct("2019-01-02", tz = "UTC")),
-              ..dt_cols
-            ]
-          } else {
-            dt_filtered[
-              !(is_anomaly == TRUE & !is.na(swing_type)),
-              ..dt_cols
-            ]
-          }
-
-          dt_filtered[,
-            `:=`(
-              swing_high = fifelse(
-                seq_len(.N) %in%
-                  IncDTW::find_peaks(high, lookback, get_min = FALSE),
-                high,
-                NA_real_
-              ),
-              swing_low = fifelse(
-                seq_len(.N) %in%
-                  IncDTW::find_peaks(low, lookback, get_min = TRUE),
-                low,
-                NA_real_
-              )
-            ),
-            by = .(asset_class, ticker)
-          ]
-
           dt_filtered[,
             `:=`(
               swing_type = fifelse(
@@ -801,11 +477,7 @@ institutional_mapping <- function(dt, config) {
             by = .(asset_class, ticker)
           ]
 
-          log_info(paste0(
-            time_frame,
-            " swing points detected successfully",
-            " after anomalies"
-          ))
+          log_info(paste0(time_frame, " swing points detected successfully"))
 
           dt_filtered[]
         },
@@ -813,7 +485,7 @@ institutional_mapping <- function(dt, config) {
           log_error(paste0(
             "Error in detecting ",
             time_frame,
-            " swing points after removing anomalies: ",
+            " swing points: ",
             e$message
           ))
           stop(e)
@@ -841,10 +513,23 @@ institutional_mapping <- function(dt, config) {
             "swing_price",
             "swing_type",
             "ticker",
-            "asset_class"
+            "asset_class",
+            "confirm_time" # <-- NEW
           )
 
-          dt_filtered <- dt_filtered[!is.na(swing_price), ..sw_cols]
+          # The bar on which this swing becomes knowable: `lookback` bars
+          # after the swing bar (find_peaks needs `lookback` bars on each side).
+          # Swings in the last `lookback` bars get NA = not confirmed yet.
+          dt_filtered[,
+            confirm_time := shift(date_time, n = lookback, type = "lead"),
+            by = .(asset_class, ticker)
+          ]
+
+          # dt_filtered <- dt_filtered[!is.na(swing_price), ..sw_cols]
+          dt_filtered <- dt_filtered[
+            !is.na(swing_price) & !is.na(confirm_time),
+            ..sw_cols
+          ]
 
           # Handle duplicate swing prices
           # (e.g., multiple highs at the same level) by
@@ -863,6 +548,8 @@ institutional_mapping <- function(dt, config) {
             )
           ]
 
+          n_raw <- nrow(dt_filtered)
+
           dt_filtered <- dt_filtered[
             swing_price == dup_price
           ]
@@ -871,10 +558,21 @@ institutional_mapping <- function(dt, config) {
             dt_filtered[, .I[1], by = .(rleid(swing_type, swing_price))]$V1
           ]
 
-          dt_filtered[,
-            next_sp := shift(swing_price, type = "lead"),
-            by = .(asset_class, ticker, swing_type)
-          ]
+          log_info(paste0(
+            time_frame,
+            " swing dedup kept ",
+            nrow(dt_filtered),
+            " of ",
+            n_raw,
+            " swings (",
+            round(100 * (1 - nrow(dt_filtered) / n_raw), 1),
+            "% removed)"
+          ))
+
+          # dt_filtered[,
+          #   next_sp := shift(swing_price, type = "lead"),
+          #   by = .(asset_class, ticker, swing_type)
+          # ]
 
           # Calculate previous swing highs/lows and the
           # percentage sw_gaperence between swings to determine the strength
@@ -979,21 +677,21 @@ institutional_mapping <- function(dt, config) {
             by = .(asset_class, ticker)
           ]
 
-          sw_pts[
-            is.na(structure),
-            structure := fcase(
-              swing_type == "low" & swing_price < next_sp,
-              "LL",
-              swing_type == "low" & swing_price > next_sp,
-              "HL",
-              swing_type == "high" & swing_price < next_sp,
-              "LH",
-              swing_type == "high" & swing_price > next_sp,
-              "HH",
-              default = NA_character_
-            ),
-            by = .(asset_class, ticker)
-          ]
+          # sw_pts[
+          #   is.na(structure),
+          #   structure := fcase(
+          #     swing_type == "low" & swing_price < next_sp,
+          #     "LL",
+          #     swing_type == "low" & swing_price > next_sp,
+          #     "HL",
+          #     swing_type == "high" & swing_price < next_sp,
+          #     "LH",
+          #     swing_type == "high" & swing_price > next_sp,
+          #     "HH",
+          #     default = NA_character_
+          #   ),
+          #   by = .(asset_class, ticker)
+          # ]
 
           log_info(paste0(
             time_frame,
@@ -1013,7 +711,7 @@ institutional_mapping <- function(dt, config) {
         }
       )
 
-      # Determine Weekly Bias based on the sequence of swings:
+      # Determine bias from swings seen so far (backward-looking only):
       tryCatch(
         {
           log_info(paste0(
@@ -1023,166 +721,13 @@ institutional_mapping <- function(dt, config) {
           ))
 
           sw_pts[,
-            `:=`(
-              bias = shift(
-                {
-                  sw_gap_pos <- sw_gap[swing_type == "high" & sw_gap > 0]
-                  sw_gap_neg <- sw_gap[swing_type == "low" & sw_gap < 0]
-
-                  fcase(
-                    (structure == "HH" &
-                      sw_gap >=
-                        quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)),
-                    "bullish",
-
-                    (structure == "LL" &
-                      sw_gap <=
-                        quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE)),
-                    "bearish",
-
-                    (sw_gap > quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                      sw_gap <
-                        quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                      shift(sw_gap, 1) >
-                        quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                      shift(sw_gap, 1) <
-                        quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                      shift(sw_gap, 2) >
-                        quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                      shift(sw_gap, 2) <
-                        quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)) |
-
-                      (sw_gap >
-                        quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        sw_gap <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(sw_gap, -1) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -1) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(sw_gap, -2) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -2) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)) |
-
-                      (sw_gap >
-                        quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        sw_gap <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(sw_gap, -1) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -1) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(sw_gap, 1) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, 1) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)) |
-
-                      (structure %in%
-                        c("HH", "HL", "LH", "LL") &
-                        !(shift(structure, 1) %in%
-                          c("HH", "LL") &
-                          shift(sw_gap, 1) <
-                            quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                          shift(sw_gap, 1) >
-                            quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)) &
-                        shift(sw_gap, -1) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -1) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(sw_gap, -2) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -2) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(sw_gap, -3) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -3) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)) |
-
-                      (sw_gap >
-                        quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        sw_gap <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(structure, -1) %in% c("HL", "LH") &
-                        shift(sw_gap, -2) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -2) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(sw_gap, -3) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -3) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(sw_gap, -4) >
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(sw_gap, -4) <
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)),
-                    "range",
-
-                    (structure %in%
-                      c("HH", "LH") &
-                      !(shift(sw_gap, -1) <=
-                        quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(structure, -1) == "LL") &
-                      shift(sw_gap, -2) >=
-                        quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                      shift(structure, -2) == "HH") |
-
-                      (structure %in%
-                        c("HL", "LL") &
-                        is.na(sw_gap) &
-                        is.na(shift(sw_gap, 1)) &
-                        shift(sw_gap, -1) >=
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(structure, -1) == "HH") |
-
-                      (structure %in%
-                        c("HH", "LH") &
-                        !(shift(sw_gap, -1) <=
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE)) &
-                        shift(structure, -2) %in%
-                          c("HH", "LH") &
-                        !(shift(sw_gap, -3) <=
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE)) &
-                        shift(sw_gap, -4) >=
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(structure, -4) == "HH"),
-                    "bullish",
-
-                    (structure %in%
-                      c("LL", "HL") &
-                      !(shift(sw_gap, -1) >=
-                        quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE) &
-                        shift(structure, -1) == "HH") &
-                      shift(sw_gap, -2) <=
-                        quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                      shift(structure, -2) == "LL") |
-
-                      (structure %in%
-                        c("HH", "LH") &
-                        is.na(sw_gap) &
-                        is.na(shift(sw_gap, 1)) &
-                        shift(sw_gap, -1) <=
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(structure, -1) == "LL") |
-
-                      (structure %in%
-                        c("LL", "HL") &
-                        !(shift(sw_gap, -1) >=
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)) &
-                        shift(structure, -2) %in%
-                          c("LL", "HL") &
-                        !(shift(sw_gap, -3) >=
-                          quantile(sw_gap_pos, sw_quant_bot, na.rm = TRUE)) &
-                        shift(sw_gap, -4) <=
-                          quantile(sw_gap_neg, sw_quant_top, na.rm = TRUE) &
-                        shift(structure, -4) == "LL"),
-                    "bearish",
-
-                    default = NA_character_
-                  )
-                },
-                -1
-              )
+            bias := compute_swing_bias(
+              swing_type,
+              structure,
+              sw_gap,
+              q_bot = sw_quant_bot,
+              q_top = sw_quant_top,
+              min_obs = sw_min_obs
             ),
             by = .(asset_class, ticker)
           ]
@@ -1226,10 +771,14 @@ institutional_mapping <- function(dt, config) {
         "structure",
         "bias",
         "ticker",
-        "asset_class"
+        "asset_class",
+        "swing_time", # <-- NEW: when the swing really happened
+        "confirm_time" # <-- NEW: when we could know about it
       )
 
+      sw_pts[, swing_time := date_time] # <-- NEW
       sw_pts <- sw_pts[, ..sw_final_cols]
+      sw_pts
     },
     error = function(e) {
       log_error(paste0(
@@ -1241,12 +790,631 @@ institutional_mapping <- function(dt, config) {
       stop(e)
     }
   )
+}
 
-  # ============================================================================
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# DYNAMIC BOS / CHoCH STATE MACHINE
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+#
+# Walk one ticker's bars in chronological order and derive, per bar:
+#   prev_sh     : last confirmed swing high
+#   prev_sl     : last confirmed swing low
+#   bull_level  : currently active unbreached swing high
+#   bear_level  : currently active unbreached swing low
+#   choch_level : reversal-side level for the current trend_state
+#   choch_type  : CHoCH label - non-"no_choch" ONLY on the breach bar
+#   bos_type    : BOS label   - non-"no_bos"   ONLY on the breach bar
+#   sweep_type  : liquidity-sweep flag
+#   trend_state : "bullish" | "bearish" - the structural trend, updated
+#                 ONLY on a CHoCH event. Seeded from the first non-NA,
+#                 non-range bias seen in the ticker.
+#
+# Semantics
+#   * A confirmed swing replaces the previous candidate on that side.
+#   * Both sides are tracked independently and simultaneously.
+#   * A breach is only an event if the close moves more than vol_thresh
+#     away from the level.
+#   * After a breach the level is cleared; a fresh swing must confirm
+#     before a new event can fire on that side.
+#
+# Label rule (uses internal trend_state, NOT bias[i])
+#   * close > active_up and trend_state == "bearish" -> bull_choch
+#   * close > active_up and trend_state == "bullish" -> bull_bos
+#   * close < active_dn and trend_state == "bullish" -> bear_choch
+#   * close < active_dn and trend_state == "bearish" -> bear_bos
+# trend_state flips ONLY on a CHoCH, never on a BOS.
+
+compute_dynamic_bos_choch <- function(
+  dt,
+  choch_quant,
+  vol_window,
+  vol_min_obs,
+  dbg_bars = NULL
+) {
+  n <- nrow(dt)
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # Pre-allocated outputs
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  prev_sh_out <- rep(NA_real_, n)
+  prev_sl_out <- rep(NA_real_, n)
+  bull_lvl_out <- rep(NA_real_, n)
+  bear_lvl_out <- rep(NA_real_, n)
+  choch_lvl_out <- rep(NA_real_, n)
+  choch_typ_out <- rep("no_choch", n)
+  bos_typ_out <- rep("no_bos", n)
+  sweep_out <- rep(NA_character_, n)
+  trend_state_out <- rep(NA_character_, n) # <-- new
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # Local bindings
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  hi <- dt$high
+  lo <- dt$low
+  cl <- dt$close
+  sh <- dt$swing_high
+  sl <- dt$swing_low
+  bias <- dt$bias
+  vol <- dt$volatility
+
+  vol_thresh <- roll::roll_quantile(
+    vol,
+    width = vol_window,
+    p = choch_quant,
+    min_obs = vol_min_obs
+  )
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # Running state
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  last_sh <- NA_real_
+  last_sl <- NA_real_
+  active_up <- NA_real_
+  active_dn <- NA_real_
+  range_hi <- NA_real_
+  range_lo <- NA_real_
+  mode <- NA_character_ # "trend" | "range"
+  trend_state <- NA_character_ # "bullish" | "bearish"  (internal)
+
+  dbg <- !is.null(dbg_bars)
+
+  for (i in seq_len(n)) {
+    # --- 0. Seed trend_state from the first non-NA, non-range bias -----
+    # Done once per ticker. After this, trend_state flips ONLY on a
+    # CHoCH event, so bias changes are ignored for label purposes.
+    if (
+      is.na(trend_state) &&
+        !is.na(bias[i]) &&
+        bias[i] %in% c("bullish", "bearish")
+    ) {
+      trend_state <- bias[i]
+    }
+
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    # 1. New swing confirmation
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    new_sh <- !is.na(sh[i]) && (is.na(last_sh) || sh[i] != last_sh)
+    new_sl <- !is.na(sl[i]) && (is.na(last_sl) || sl[i] != last_sl)
+
+    if (new_sh) {
+      last_sh <- sh[i]
+      if (!is.na(mode) && mode == "trend") {
+        active_up <- sh[i]
+      } else if (!is.na(mode) && mode == "range") {
+        range_hi <- max(range_hi, sh[i], na.rm = TRUE)
+      }
+    }
+    if (new_sl) {
+      last_sl <- sl[i]
+      if (!is.na(mode) && mode == "trend") {
+        active_dn <- sl[i]
+      } else if (!is.na(mode) && mode == "range") {
+        range_lo <- min(range_lo, sl[i], na.rm = TRUE)
+      }
+    }
+
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    # 2. Mode transitions
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    new_mode <- if (is.na(bias[i])) {
+      NA_character_
+    } else if (bias[i] == "range") {
+      "range"
+    } else {
+      "trend"
+    }
+
+    if (!is.na(new_mode) && (is.na(mode) || new_mode != mode)) {
+      if (new_mode == "range") {
+        range_hi <- last_sh
+        range_lo <- last_sl
+      } else {
+        active_up <- last_sh
+        active_dn <- last_sl
+        range_hi <- NA_real_
+        range_lo <- NA_real_
+      }
+      mode <- new_mode
+    }
+
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    # 3. Snapshot per-bar state
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    prev_sh_out[i] <- last_sh
+    prev_sl_out[i] <- last_sl
+    bull_lvl_out[i] <- active_up
+    bear_lvl_out[i] <- active_dn
+    trend_state_out[i] <- trend_state # <-- new
+
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    # 4. Optional diagnostic
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    if (dbg && i %in% dbg_bars) {
+      cat(sprintf(
+        "bar %5d  mode=%-5s bias=%-8s trend_state=%-8s  bull=%-10s bear=%-10s  cl=%-10s\n",
+        i,
+        ifelse(is.na(mode), "NA", mode),
+        ifelse(is.na(bias[i]), "NA", bias[i]),
+        ifelse(is.na(trend_state), "NA", trend_state),
+        ifelse(is.na(active_up), "NA", format(active_up, digits = 8)),
+        ifelse(is.na(active_dn), "NA", format(active_dn, digits = 8)),
+        format(cl[i], digits = 8)
+      ))
+    }
+
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    # 5. Liquidity sweep detection
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    if (!is.na(last_sh) && hi[i] > last_sh && cl[i] < last_sh) {
+      sweep_out[i] <- "bull_liq_sweep"
+    } else if (!is.na(last_sl) && lo[i] < last_sl && cl[i] > last_sl) {
+      sweep_out[i] <- "bear_liq_sweep"
+    }
+
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    # 6. Breach detection (trend mode)
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    if (!is.na(mode) && mode == "trend") {
+      # Bull-side breach: label from trend_state, not bias[i]
+      if (!is.na(active_up) && cl[i] > active_up) {
+        move <- log(cl[i] / active_up) * 100
+        if (!is.na(vol_thresh[i]) && move > vol_thresh[i]) {
+          if (!is.na(trend_state) && trend_state == "bearish") {
+            choch_typ_out[i] <- "bull_choch"
+            trend_state <- "bullish" # flip
+          } else {
+            bos_typ_out[i] <- "bull_bos"
+          }
+          choch_lvl_out[i] <- active_up
+          active_up <- NA_real_
+          next
+        }
+      }
+
+      # Bear-side breach: label from trend_state, not bias[i]
+      if (!is.na(active_dn) && cl[i] < active_dn) {
+        move <- log(cl[i] / active_dn) * 100
+        if (!is.na(vol_thresh[i]) && move < -vol_thresh[i]) {
+          if (!is.na(trend_state) && trend_state == "bullish") {
+            choch_typ_out[i] <- "bear_choch"
+            trend_state <- "bearish" # flip
+          } else {
+            bos_typ_out[i] <- "bear_bos"
+          }
+          choch_lvl_out[i] <- active_dn
+          active_dn <- NA_real_
+          next
+        }
+      }
+    } else if (!is.na(mode) && mode == "range") {
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      # 7. Breach detection (range mode)
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      # Range breakout does NOT flip trend_state - it seeds the next
+      # trend_state on the following bar via step 0 (bias will be
+      # directional once the breakout is confirmed).
+      if (!is.na(range_hi) && cl[i] > range_hi) {
+        move <- log(cl[i] / range_hi) * 100
+        if (!is.na(vol_thresh[i]) && move > vol_thresh[i]) {
+          bos_typ_out[i] <- "bull_range_bos"
+          choch_lvl_out[i] <- range_hi
+          range_hi <- NA_real_
+          range_lo <- NA_real_
+          next
+        }
+      }
+      if (!is.na(range_lo) && cl[i] < range_lo) {
+        move <- log(cl[i] / range_lo) * 100
+        if (!is.na(vol_thresh[i]) && move < -vol_thresh[i]) {
+          bos_typ_out[i] <- "bear_range_bos"
+          choch_lvl_out[i] <- range_lo
+          range_hi <- NA_real_
+          range_lo <- NA_real_
+          next
+        }
+      }
+    }
+
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    # 8. Default choch_level = reversal-side level for trend_state
+    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+    if (is.na(choch_lvl_out[i])) {
+      if (!is.na(mode) && mode == "range") {
+        choch_lvl_out[i] <- if (!is.na(range_hi)) range_hi else range_lo
+      } else if (!is.na(trend_state) && trend_state == "bullish") {
+        choch_lvl_out[i] <- active_dn
+      } else if (!is.na(trend_state) && trend_state == "bearish") {
+        choch_lvl_out[i] <- active_up
+      } else {
+        choch_lvl_out[i] <- if (!is.na(active_up)) active_up else active_dn
+      }
+    }
+  }
+
+  list(
+    prev_sh = prev_sh_out,
+    prev_sl = prev_sl_out,
+    bull_level = bull_lvl_out,
+    bear_level = bear_lvl_out,
+    choch_level = choch_lvl_out,
+    choch_type = choch_typ_out,
+    bos_type = bos_typ_out,
+    sweep_type = sweep_out,
+    trend_state = trend_state_out # <-- new
+  )
+}
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# Institutional Mapping ---------------------------------------------------
+
+#' Perform institutional mapping for one timeframe
+#'
+#' Applies Smart Money Concepts (SMC) analysis to a single timeframe dataset.
+#' The function detects swing points, establishes bias, computes fair value
+#' gaps (FVG), order blocks (OB), Break of Structure (BOS), Change of
+#' Character (ChoCH), and liquidity levels. It also builds a unified registry
+#' of zones, handles mitigation and invalidation, and constructs a Draw on
+#' Liquidity (DOL) table. For H1, it additionally assigns session labels and
+#' kill zones.
+#'
+#' @param dt A `data.table` with columns required for the chosen
+#'   timeframe. Must include a date column `date_time`, OHLC prices,
+#'   `timeframe`, `ticker`, and `asset_class`.
+#' @param engine_config A validated configuration list from `load_engine_config()`.
+#'   Must contain `analysis` section with trend filters, swing filters,
+#'   session definitions, and other parameters.
+#'
+#' @return A named list with four elements:
+#'   \itemize{
+#'     \item `{timeframe}_data` - the original data.table enriched with SMC columns.
+#'     \item `{timeframe}_registry` - registry of all zones (swing, FVG, OB).
+#'     \item `{timeframe}_dol_table` - Draw on Liquidity search table.
+#'     \item `swings` - swing point details used during analysis.
+#'   }
+#'   The actual names depend on the input timeframe (e.g., `weekly_data`,
+#'   `weekly_registry`, `weekly_dol_table`).
+#'
+#' @import data.table
+#' @importFrom logger log_info log_error log_warn log_debug
+#' @importFrom rlang %||%
+#' @importFrom zoo na.locf
+#' @importFrom roll roll_quantile
+#' @useDynLib forexengine, .registration = TRUE
+#' @importFrom Rcpp sourceCpp
+#' @importFrom lubridate ceiling_date floor_date days minutes hours weeks make_date
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' engine_config <- forexengine::load_engine_config()
+#' weekly_result <- institutional_mapping(weekly_data, engine_config)
+#' names(weekly_result)
+#' }
+
+institutional_mapping <- function(dt, engine_config) {
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # 1. INPUT VALIDATION & SETUP
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  log_info("Starting data & engine_config input validation.")
+
+  if (!inherits(dt, "data.table")) {
+    log_error(
+      paste0(
+        "Input data must be a data.table."
+      )
+    )
+    stop("data must be a data.table.")
+  }
+
+  time_frame <- unique(dt$timeframe)
+
+  required_cols <- if (time_frame %in% c("h1", "h4")) {
+    c(
+      "date_time",
+      "open",
+      "high",
+      "low",
+      "close",
+      "timeframe",
+      "ticker",
+      "asset_class"
+    )
+  } else {
+    c(
+      "date_time",
+      "open",
+      "high",
+      "low",
+      "close",
+      "volume",
+      "open_interest",
+      "timeframe",
+      "ticker",
+      "asset_class"
+    )
+  }
+
+  missing <- setdiff(
+    required_cols,
+    names(dt)
+  )
+
+  if (length(missing) > 0) {
+    stop(
+      sprintf(
+        "Missing columns: %s",
+        paste(missing, collapse = ", ")
+      )
+    )
+  }
+
+  allowed <- c("Currency_Pairs", "Metals")
+  bad <- setdiff(unique(dt$asset_class), allowed)
+  if (length(bad) > 0) {
+    stop(
+      paste0(
+        time_frame,
+        "_data institutional_mapping got unsupported asset classes: "
+      ),
+      paste(bad, collapse = ", "),
+      call. = FALSE
+    )
+  }
+
+  # 1. Store the dynamic name string in a variable
+  registry <- paste0(time_frame, "_registry")
+
+  # 1. Store the dynamic name string in a variable
+  dol_table <- paste0(time_frame, "_dol_table")
+
+  if (
+    is.null(
+      engine_config$analysis$trend_filter[[time_frame]]$lookback_period
+    )
+  ) {
+    stop(
+      "engine_config missing required sections: 'lookback_period'"
+    )
+  }
+
+  dt[,
+    `:=`(row_id = rowid(ticker))
+  ][, `:=`(join_date = date_time), by = .(asset_class, ticker)]
+
+  data.table::setkeyv(
+    dt,
+    c("asset_class", "ticker", "date_time", "join_date")
+  )
+
+  log_info(
+    paste0(
+      "Starting ",
+      unique(dt$timeframe),
+      "_data institutional mapping."
+    )
+  )
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # PRE-DEFINE ENGINE CONFIG VARIABLES (from engine_config)
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  log_info("Pre-defining engine_config variables")
+
+  # Select the appropriate engine_config section based on data_type
+  lookback <- switch(
+    time_frame,
+    "weekly" = engine_config$analysis$trend_filter[[
+      time_frame
+    ]]$lookback_period,
+    "daily" = engine_config$analysis$trend_filter[[time_frame]]$lookback_period,
+    "h4" = engine_config$analysis$trend_filter[[time_frame]]$lookback_period,
+    "h1" = engine_config$analysis$trend_filter[[time_frame]]$lookback_period
+  )
+
+  # Events
+  known_events <- engine_config$known_events
+
+  # Swings constants
+  noise_quant <- engine_config$analysis$swing_filter$noise_filter
+  sw_quant_bot <- engine_config$analysis$swing_filter$sw_gap_bot
+  sw_quant_top <- engine_config$analysis$swing_filter$sw_gap_top
+  sw_min_obs <- engine_config$analysis$swing_filter$obs
+
+  # fvg constants
+  bot_quant <- engine_config$analysis$signal_filter$lower_gap
+  top_quant <- engine_config$analysis$signal_filter$upper_gap
+
+  # OB constant
+  ob_quant <- engine_config$analysis$swing_filter$ob_filter
+
+  # CHoCH constant
+  choch_quant <- engine_config$analysis$choch_filter$choch_quant
+
+  # Session time ranges
+  sess_config <- engine_config$analysis$sessions
+
+  asian_start <- data.table::as.ITime(sess_config$asian$start)
+  asian_end <- data.table::as.ITime(sess_config$asian$end)
+
+  lon_std_start <- data.table::as.ITime(sess_config$london$standard_time$start)
+  lon_std_end <- data.table::as.ITime(sess_config$london$standard_time$end)
+  lon_dst_start <- data.table::as.ITime(sess_config$london$daylight_time$start)
+  lon_dst_end <- data.table::as.ITime(sess_config$london$daylight_time$end)
+
+  ny_std_start <- data.table::as.ITime(sess_config$newyork$standard_time$start)
+  ny_std_end <- data.table::as.ITime(sess_config$newyork$standard_time$end)
+  ny_dst_start <- data.table::as.ITime(sess_config$newyork$daylight_time$start)
+  ny_dst_end <- data.table::as.ITime(sess_config$newyork$daylight_time$end)
+
+  # Kill zone times (first kill zone from each session)
+  lon_kz_start <- data.table::as.ITime(
+    sess_config$london$kill_zones$london_open$start
+  )
+  lon_kz_end <- data.table::as.ITime(
+    sess_config$london$kill_zones$london_open$end
+  )
+  ny_kz_start <- data.table::as.ITime(
+    sess_config$newyork$kill_zones$ny_open$start
+  )
+  ny_kz_end <- data.table::as.ITime(sess_config$newyork$kill_zones$ny_open$end)
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # VECTORIZED METRIC COMPUTATION (by-group)
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  tryCatch(
+    {
+      log_info(
+        "Computing metrics for dt across {n} tickers with vectorized operations",
+        n = length(unique(dt$ticker))
+      )
+
+      double_xmin <- .Machine$double.xmin
+
+      dt[,
+        `:=`(
+          # Handle intra-candle log return safely
+          body_return = signif(
+            log(
+              pmax(close, double_xmin) /
+                pmax(open, double_xmin)
+            ) *
+              100,
+            4
+          ),
+
+          # Handle intra-candle volatility safely
+          volatility = signif(
+            log(
+              pmax(high, double_xmin) /
+                pmax(low, double_xmin)
+            ) *
+              100,
+            4
+          ),
+
+          # Time-series log_return: Correctly handles continuity
+          return = signif(
+            log(
+              pmax(close, double_xmin) /
+                pmax(shift(close, 1), double_xmin)
+            ) *
+              100,
+            4
+          )
+        ),
+        by = .(asset_class, ticker)
+      ][,
+        `:=`(
+          body_ratio = signif(
+            (abs(body_return) / volatility),
+            4
+          )
+        ),
+        by = .(asset_class, ticker)
+      ]
+
+      log_info(
+        "Completed metric computation for new records across {n} tickers",
+        n = length(unique(dt$ticker))
+      )
+    },
+    error = function(e) {
+      log_warn(paste0("metrics computation failed", e$message))
+      stop(e)
+    }
+  )
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # FLAT BAR LABEL (TRUE/FALSE per bar, nothing is deleted or changed)
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # A flat bar is one where open = high = low = close (nothing traded).
+  # A doji has a range (high > low), so it is NOT flat.
+  # Bars with a missing price get FALSE.
+  dt[,
+    flat_bar := fcoalesce(
+      open == high & high == low & low == close,
+      FALSE
+    )
+  ]
+
+  flat_counts <- dt[, .(n = sum(flat_bar)), by = ticker]
+  log_info(
+    paste0(
+      time_frame,
+      " flat bars labelled: ",
+      paste0(flat_counts$ticker, "=", flat_counts$n, collapse = ", ")
+    )
+  )
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # 2. CORE LOGIC (Swing points, Bias, FVG, O.Blocks, POIs, Mitigation, D.O.L)
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # Flag odd candles into a column on dt. Nothing is deleted here.
+  anomaly_flags <- flag_anomalies(dt, time_frame, lookback)
+  dt[, is_anomaly := anomaly_flags]
+
+  anomaly_counts <- dt[, .(n = sum(is_anomaly)), by = ticker]
+  log_info(
+    paste0(
+      time_frame,
+      " anomaly candles flagged: ",
+      paste0(anomaly_counts$ticker, "=", anomaly_counts$n, collapse = ", ")
+    )
+  )
+
+  anomaly_rows <- head(dt[is_anomaly == TRUE, .(ticker, date_time)], 20)
+  if (nrow(anomaly_rows) > 0) {
+    log_info(
+      paste0(
+        time_frame,
+        " flagged candles (first 20): ",
+        paste0(
+          anomaly_rows$ticker,
+          " ",
+          format(anomaly_rows$date_time, "%Y-%m-%d %H:%M", tz = "UTC"),
+          collapse = "; "
+        )
+      )
+    )
+  }
+
+  dt[, bar_label := label_bars(dt, time_frame, known_events)]
+
+  swings <- compute_swings_and_bias(
+    dt = dt,
+    time_frame = time_frame,
+    lookback = lookback,
+    sw_quant_bot = sw_quant_bot,
+    sw_quant_top = sw_quant_top,
+    sw_min_obs = sw_min_obs
+  )
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 3. MERGE SWING INFORMATION BACK TO MAIN DATA.TABLE
-  # ----------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>-
   # Brings per-swing flags back onto the bar-level `dt`:
-  #   * swing_high / swing_low    : NA except on confirmation bars
+  #   * swing_high / swing_low    : NA except on the CONFIRMATION bar
+  #                                 (swing bar + `lookback` bars)
+  #   * swing_time                : the swing's own candle time (for charts)
   #   * bias                      : forward-filled so every bar has a direction
   #   * bias_id                   : rleid of bias, one id per segment
   #   * swing_high_id / _low_id   : sequence numbers, used by the registry
@@ -1254,7 +1422,7 @@ institutional_mapping <- function(dt, config) {
   # NOTE: prev_sh / prev_sl are NO LONGER produced here. They are derived
   # bar-by-bar in Section 11 by the dynamic BOS/CHoCH state machine. Any
   # downstream code reading prev_sh / prev_sl must run after Section 11.
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(paste0(
@@ -1263,17 +1431,20 @@ institutional_mapping <- function(dt, config) {
         " swing information back to the main data.table"
       ))
 
-      join_on <- c("date_time", "ticker", "asset_class")
-
       # --- 3a. Attach swing flags to bar-level dt -------------------------
       # Only swing_high, swing_low and bias are carried across; prev_sh /
       # prev_sl are left to Section 11's state machine.
       dt[
-        swings,
-        on = join_on,
+        swings[!is.na(confirm_time)],
+        on = c(
+          "asset_class",
+          "ticker",
+          "date_time" = "confirm_time" # join on when we KNEW, not when it happened
+        ),
         `:=`(
           swing_high = i.swing_high,
           swing_low = i.swing_low,
+          swing_time = i.swing_time, # real swing time, for charts and registry
           bias = i.bias
         )
       ]
@@ -1331,9 +1502,9 @@ institutional_mapping <- function(dt, config) {
     }
   )
 
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 4. FVG REGISTRY (with IDs) ---
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -1390,7 +1561,7 @@ institutional_mapping <- function(dt, config) {
       # These two numbers define your "big enough but not too big" band,
       # measured on the BULLISH scale (bull_fvg_gap is always positive).
       # Keeping them as named values here means you can tune them in one
-      # place, and they will later move into config.yml alongside
+      # place, and they will later move into engine_config.yml alongside
       # min_confluence, risk_pct and buffer_pipette.
       # lower_gap <- 0.618 # below this = too small, likely noise
       # upper_gap <- 0.854 # above this = extreme outlier, unlikely to revisit
@@ -1562,9 +1733,9 @@ institutional_mapping <- function(dt, config) {
     }
   )
 
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 5. ORDER BLOCKS (OB with IDs) ---
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -1592,7 +1763,7 @@ institutional_mapping <- function(dt, config) {
                 100 >=
                 quantile(abs(body_return), ob_quant, na.rm = TRUE),
             shift(high, 4),
-            NA_integer_
+            NA_real_
           ),
 
           bull_ob_bot = fifelse(
@@ -1606,7 +1777,7 @@ institutional_mapping <- function(dt, config) {
                 100 >=
                 quantile(abs(body_return), ob_quant, na.rm = TRUE),
             shift(low, 4),
-            NA_integer_
+            NA_real_
           ),
 
           # --- Bearish OB ---
@@ -1623,7 +1794,7 @@ institutional_mapping <- function(dt, config) {
                 100 <=
                 (quantile(abs(body_return), ob_quant, na.rm = TRUE) * -1),
             shift(low, 4),
-            NA_integer_
+            NA_real_
           ),
 
           bear_ob_top = fifelse(
@@ -1637,7 +1808,7 @@ institutional_mapping <- function(dt, config) {
                 100 <=
                 (quantile(abs(body_return), ob_quant, na.rm = TRUE) * -1),
             shift(high, 4),
-            NA_integer_
+            NA_real_
           )
         ),
         by = .(asset_class, ticker)
@@ -1679,13 +1850,13 @@ institutional_mapping <- function(dt, config) {
     }
   )
 
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 6. UNIFIED REGISTRY COMPUTATION ---
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       target_cols <- grep(
-        "^(?!.*(gap|id)).*(swing|fvg|ob)",
+        "^(?!.*(gap|id|time)).*(swing|fvg|ob)",
         names(dt),
         value = TRUE,
         perl = TRUE
@@ -1708,6 +1879,11 @@ institutional_mapping <- function(dt, config) {
               !is.na(get(col)),
               .(
                 formed_at = date_time,
+                swing_time = if (grepl("swing", col)) {
+                  swing_time
+                } else {
+                  date_time[NA_integer_]
+                },
                 type = if (grepl("_id", col)) {
                   gsub("_id", "", col)
                 } else {
@@ -1791,9 +1967,9 @@ institutional_mapping <- function(dt, config) {
     }
   )
 
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 7. UNIFIED REGISTRY MITIGATION & INVALIDATION ---
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(paste0(
@@ -1860,43 +2036,70 @@ institutional_mapping <- function(dt, config) {
       # Date structures (Optional: uncomment if your raw data dates are classes,
       # not raw integers)
       # date_class <- class(dt$join_date)
-      if (time_frame %in% names(config$paths$frequency_folders)[5:6]) {
+      if (time_frame %in% c("h4", "h1")) {
         get(registry)[, `:=`(
           invalidated_at = as.POSIXct(invalidated_at, tz = "UTC"),
           mit_swing_at = as.POSIXct(mit_swing_at, tz = "UTC"),
           mit_zone_prox_at = as.POSIXct(mit_zone_prox_at, tz = "UTC"),
           mit_zone_dist_at = as.POSIXct(mit_zone_dist_at, tz = "UTC")
+        )]
+      } else if (time_frame == "daily") {
+        get(registry)[, `:=`(
+          invalidated_at = (as.POSIXct(invalidated_at, tz = "UTC") +
+            hours(23) +
+            minutes(59)),
+          mit_swing_at = (as.POSIXct(mit_swing_at, tz = "UTC") +
+            hours(23) +
+            minutes(59)),
+          mit_zone_prox_at = (as.POSIXct(mit_zone_prox_at, tz = "UTC") +
+            hours(23) +
+            minutes(59)),
+          mit_zone_dist_at = (as.POSIXct(mit_zone_dist_at, tz = "UTC") +
+            hours(23) +
+            minutes(59))
         )]
       } else {
         get(registry)[, `:=`(
-          invalidated_at = as.POSIXct(invalidated_at, tz = "UTC"),
-          mit_swing_at = as.POSIXct(mit_swing_at, tz = "UTC"),
-          mit_zone_prox_at = as.POSIXct(mit_zone_prox_at, tz = "UTC"),
-          mit_zone_dist_at = as.POSIXct(mit_zone_dist_at, tz = "UTC")
-        )]
-      }
-
-      if (time_frame == names(config$paths$frequency_folders)[4]) {
-        get(registry)[, `:=`(
-          invalidated_at = (invalidated_at + hours(23) + minutes(59)),
-          mit_swing_at = (mit_swing_at + hours(23) + minutes(59)),
-          mit_zone_prox_at = (mit_zone_prox_at + hours(23) + minutes(59)),
-          mit_zone_dist_at = (mit_zone_dist_at + hours(23) + minutes(59))
-        )]
-      } else if (time_frame == names(config$paths$frequency_folders)[3]) {
-        get(registry)[, `:=`(
-          invalidated_at = (invalidated_at + days(4) + hours(23) + minutes(59)),
-          mit_swing_at = (mit_swing_at + days(4) + hours(23) + minutes(59)),
-          mit_zone_prox_at = (mit_zone_prox_at +
+          invalidated_at = (as.POSIXct(invalidated_at, tz = "UTC") +
             days(4) +
             hours(23) +
             minutes(59)),
-          mit_zone_dist_at = (mit_zone_dist_at +
+          mit_swing_at = (as.POSIXct(mit_swing_at, tz = "UTC") +
+            days(4) +
+            hours(23) +
+            minutes(59)),
+          mit_zone_prox_at = (as.POSIXct(mit_zone_prox_at, tz = "UTC") +
+            days(4) +
+            hours(23) +
+            minutes(59)),
+          mit_zone_dist_at = (as.POSIXct(mit_zone_dist_at, tz = "UTC") +
             days(4) +
             hours(23) +
             minutes(59))
         )]
       }
+
+      # if (time_frame == "daily") {
+      #   get(registry)[, `:=`(
+      #     invalidated_at = (invalidated_at + hours(23) + minutes(59)),
+      #     mit_swing_at = (mit_swing_at + hours(23) + minutes(59)),
+      #     mit_zone_prox_at = (mit_zone_prox_at + hours(23) + minutes(59)),
+      #     mit_zone_dist_at = (mit_zone_dist_at + hours(23) + minutes(59))
+      #   )]
+      # } else if (time_frame == "weekly") {
+      #   get(registry)[, `:=`(
+      #     invalidated_at = (invalidated_at + days(4) + hours(23) + minutes(59)),
+      #     mit_swing_at = (mit_swing_at + days(4) + hours(23) + minutes(59)),
+      #     mit_zone_prox_at = (mit_zone_prox_at +
+      #       days(4) +
+      #       hours(23) +
+      #       minutes(59)),
+      #     mit_zone_dist_at = (mit_zone_dist_at +
+      #       days(4) +
+      #       hours(23) +
+      #       minutes(59))
+      #   )]
+      # }
 
       get(registry)[, `:=`(
         invalidated_at = fifelse(
@@ -1958,9 +2161,9 @@ institutional_mapping <- function(dt, config) {
     }
   )
 
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 8. DRAW ON LIQUIDITY/TRIGGER (D.O.L/D.O.T) SEARCH TABLE COMPUTATIION ---
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -2063,9 +2266,9 @@ institutional_mapping <- function(dt, config) {
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 11. Weekly BOS and CHoCH Levels - dynamic state machine
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -2087,6 +2290,22 @@ institutional_mapping <- function(dt, config) {
         " dynamic BOS/CHoCH state machine"
       ))
 
+      vol_window <- switch(
+        time_frame,
+        "weekly" = 26L,
+        "daily" = 63L,
+        "h4" = 126L,
+        "h1" = 504L
+      )
+
+      vol_min_obs <- switch(
+        time_frame,
+        "weekly" = 4L,
+        "daily" = 8L,
+        "h4" = 12L,
+        "h1" = 24L
+      )
+
       dt[,
         c(
           "prev_sh",
@@ -2098,7 +2317,12 @@ institutional_mapping <- function(dt, config) {
           "bos_type",
           "sweep_type",
           "trend_state"
-        ) := compute_dynamic_bos_choch(.SD, choch_quant = choch_quant),
+        ) := compute_dynamic_bos_choch(
+          .SD,
+          choch_quant = choch_quant,
+          vol_window = vol_window,
+          vol_min_obs = vol_min_obs
+        ),
         by = .(asset_class, ticker)
       ]
 
@@ -2121,9 +2345,9 @@ institutional_mapping <- function(dt, config) {
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 12. EXTRACT DATE/TIME COMPONENTS & CALCULATE DST BOUNDARIES BY YEAR
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   if (time_frame == "h1") {
     log_info("Calculating DST boundaries per year")
 
@@ -2185,9 +2409,9 @@ institutional_mapping <- function(dt, config) {
     }
   }
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 13. ASSIGN SESSION LABELS + KILL ZONES (vectorized)
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   if (time_frame == "h1") {
     tryCatch(
       {
@@ -2256,9 +2480,9 @@ institutional_mapping <- function(dt, config) {
 
         dt[,
           pip_conv := fcase(
-            grepl(config$transformation$pip_factor$regex_pattern, ticker),
-            config$transformation$pip_factor$value_for_match,
-            default = config$transformation$pip_factor$default_value
+            grepl(engine_config$conversion$pip_factor$regex_pattern, ticker),
+            engine_config$conversion$pip_factor$value_for_match,
+            default = engine_config$conversion$pip_factor$default_value
           ),
           by = .(asset_class, ticker)
         ]
@@ -2289,9 +2513,9 @@ institutional_mapping <- function(dt, config) {
     )
   }
 
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 14. COLUMN SELECTION (Required Output) ---
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   if (time_frame == "h1") {
     tryCatch(
       {
@@ -2499,9 +2723,9 @@ compute_reversal_watch <- function(
 ) {
   log_info("Starting Stage 1 reversal watch computation")
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 1. EXTRACT DATA
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   h1_data <- tryCatch(
     {
       h1 <- h1_mutated$h1_data
@@ -2588,9 +2812,9 @@ compute_reversal_watch <- function(
     }
   )
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 2. VALIDATE REQUIRED COLUMNS
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       required_weekly_data <- c(
@@ -2640,9 +2864,9 @@ compute_reversal_watch <- function(
     }
   )
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 3. PREPARE WEEKLY AND DAILY SWING POINTS
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   weekly_swing_points <- tryCatch(
     {
       sh <- weekly_data[
@@ -2883,9 +3107,9 @@ compute_reversal_watch <- function(
     }
   )
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 4. PREPARE WEEKLY + DAILY ZONES
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   zones <- tryCatch(
     {
       zone_types <- c("bull_fvg", "bear_fvg", "bull_ob", "bear_ob")
@@ -2932,9 +3156,9 @@ compute_reversal_watch <- function(
     }
   )
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 5. PREPARE H1 CLOSE AND CHoCH EVENTS
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   h1_close <- tryCatch(
     {
       hc <- h1_data[, .(ticker, asset_class, date_time, close)]
@@ -2977,9 +3201,9 @@ compute_reversal_watch <- function(
     }
   )
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 5b. PREPARE H1 SWING EVENTS (NEW)
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # Explanation: We need a sorted list of every H1 swing high and swing low
   # so we can find the FIRST opposite swing after each weekly/daily anchor.
   # Adjust "h1_swing_high" / "h1_swing_low" to match your actual column names.
@@ -3022,9 +3246,9 @@ compute_reversal_watch <- function(
     }
   )
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # INTERNAL HELPER (UNCHANGED)
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   process_swing_source <- function(swing_points, source_label) {
     log_info(sprintf("Processing %s swing points", source_label))
 
@@ -3373,9 +3597,9 @@ compute_reversal_watch <- function(
     final_dt
   }
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 7. AUGMENT FINAL OUTPUT WITH FIRST OPPOSITE H1 SWING (NEW)
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # Explanation: For each final row, find the first H1 swing in the OPPOSITE
   # direction after the anchor swing_time. This is the pivot the CHoCH will
   # eventually reference, and it defines the structural edge of the twilight.
@@ -3431,9 +3655,9 @@ compute_reversal_watch <- function(
     final_dt
   }
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 8. RUN HELPER FOR WEEKLY AND DAILY
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   weekly_final_dt <- tryCatch(
     process_swing_source(weekly_swing_points, "weekly"),
     error = function(e) {
@@ -3450,9 +3674,9 @@ compute_reversal_watch <- function(
     }
   )
 
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 9. ATTACH FIRST OPPOSITE H1 SWING TO EACH OUTPUT
-  # ---------------------------------------------------------------------------
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   weekly_final_dt <- tryCatch(
     augment_first_opposite_h1_swing(weekly_final_dt, h1_swing_events),
     error = function(e) {
@@ -3502,7 +3726,7 @@ compute_reversal_watch <- function(
 #'   `h1_dol_table`.
 #' @param reversal_watch A list containing weekly and daily reversal watch tables
 #'   produced by `compute_reversal_watch()`.
-#' @param config A validated configuration list from `load_config()`.
+#' @param engine_config A validated configuration list from `load_engine_config()`.
 #'
 #' @return A named list with two elements:
 #'   \itemize{
@@ -3518,14 +3742,14 @@ compute_reversal_watch <- function(
 #'
 #' @examples
 #' \dontrun{
-#' config <- load_config()
+#' engine_config <- load_engine_config()
 #' context <- market_context(
 #'   weekly_mutate = weekly_mutate,
 #'   daily_mutate = daily_mutate,
 #'   h4_mutate = h4_mutate,
 #'   h1_mutate = h1_mutate,
 #'   reversal_watch = reversal_watch,
-#'   config = config
+#'   engine_config = engine_config
 #' )
 #' head(context$exec_data)
 #' }
@@ -3536,7 +3760,7 @@ market_context <- function(
   h4_mutate,
   h1_mutate,
   reversal_watch,
-  config
+  engine_config
 ) {
   log_info(
     paste0(
@@ -3544,9 +3768,9 @@ market_context <- function(
     )
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 1. UNLISTING LIST DATA
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   log_info("Starting the unlisting the list data items")
 
   h1_data <- h1_mutate$h1_data
@@ -3570,9 +3794,9 @@ market_context <- function(
 
   log_info("List data items unlisted successfully")
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 2. INPUT VALIDATION & SETUP
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
   if (
     !(inherits(weekly_data, "data.table") &
@@ -3635,25 +3859,25 @@ market_context <- function(
   validate_cols(h4_data, required_cols)
   validate_cols(h1_data, required_cols)
 
-  # ============================================================================
-  # PRE-DEFINE AGGREGATION FILTERS & SESSION FILTERS (from config)
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # PRE-DEFINE AGGREGATION FILTERS & SESSION FILTERS (from engine_config)
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   log_info(
     paste0("Pre-defining multi_timeframe aggregation filters & session filters")
   )
 
   # Select the appropriate config section based on aggregation type
-  h4 <- config$transformation$aggregation$h1_to_h4
-  day <- config$transformation$aggregation$h1_to_daily
-  week <- config$transformation$aggregation$daily_to_weekly
-  buffer <- (config$analysis$signal_filter$buffer_pipette *
-    config$analysis$trend_filter$h1$lookback_period)
+  # h4 <- config$transformation$aggregation$h1_to_h4
+  # day <- config$transformation$aggregation$h1_to_daily
+  # week <- config$transformation$aggregation$daily_to_weekly
+  buffer <- (engine_config$analysis$signal_filter$buffer_pipette *
+    engine_config$analysis$trend_filter$h1$lookback_period)
 
-  log_info("Aggregation filters & session filters loaded from config")
+  log_info("Aggregation filters & session filters loaded from engine_config")
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 3. STACK UNIFIED REGISTRIES & DOL TABLES
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   zone_registry <- rbindlist(
     list(weekly_reg, daily_reg, h4_reg, h1_reg),
     use.names = TRUE,
@@ -3666,9 +3890,9 @@ market_context <- function(
     fill = TRUE
   )
 
-  #=============================================================================
+  #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 4. MERGING MULTI-TIMEFRAMES
-  #=============================================================================
+  #>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -3938,9 +4162,9 @@ market_context <- function(
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 5. TREND CONTEXT CLASSIFICATION ---
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -3992,9 +4216,9 @@ market_context <- function(
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 6. PULLBACK CONTEXT CLASSIFICATION ---
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -4012,13 +4236,13 @@ market_context <- function(
         `:=`(
           pullback_context = fcase(
             trend_context == "bull_macro_trend" &
-              (h4_bias == "bearish" & h1_bias == "bearish") |
-              (h4_bias == "bullish" & h1_bias == "bearish"),
+              ((h4_bias == "bearish" & h1_bias == "bearish") |
+                (h4_bias == "bullish" & h1_bias == "bearish")),
             "bull_trend_pullback",
 
             trend_context == "bear_macro_trend" &
-              (h4_bias == "bullish" & h1_bias == "bullish") |
-              (h4_bias == "bearish" & h1_bias == "bullish"),
+              ((h4_bias == "bullish" & h1_bias == "bullish") |
+                (h4_bias == "bearish" & h1_bias == "bullish")),
             "bear_trend_pullback",
 
             default = NA_character_
@@ -4042,9 +4266,9 @@ market_context <- function(
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 7. TRADE CONTEXT CLASSIFICATION ---
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -4094,9 +4318,9 @@ market_context <- function(
     }
   )
 
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 8. WEEKLY TARGET D.O.L (Merge back onto main data.table) ---
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(paste0(
@@ -4157,7 +4381,11 @@ market_context <- function(
             # replicate your logic. Filtered here to speed up C++ scans
             find_dol_cpp(close, date_time, weekly_bias_id, as.list(sub_target))
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4178,7 +4406,11 @@ market_context <- function(
           if (nrow(sub_target) > 0 && .N > 0) {
             find_dol_cpp(close, date_time, weekly_bias_id, as.list(sub_target))
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4202,9 +4434,9 @@ market_context <- function(
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # DAILY TARGET (D.O.L)
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(
@@ -4260,7 +4492,11 @@ market_context <- function(
           if (nrow(sub_target) > 0 && .N > 0) {
             find_dol_cpp(close, date_time, daily_bias_id, as.list(sub_target))
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4280,7 +4516,11 @@ market_context <- function(
           if (nrow(sub_target) > 0 && .N > 0) {
             find_dol_cpp(close, date_time, daily_bias_id, as.list(sub_target))
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4301,9 +4541,9 @@ market_context <- function(
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 9. DAILY DRAW ON THE TRIGGER (INTERACTION TARGET: D.O.T) ---
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(paste0(
@@ -4368,7 +4608,11 @@ market_context <- function(
               as.list(sub_target)
             )
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4390,7 +4634,11 @@ market_context <- function(
               as.list(sub_target)
             )
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4456,9 +4704,9 @@ market_context <- function(
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # H4 D.O.T (INTERACTION TARGET: D.O.T)
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # Uncomment when ready. Uses H4 DOT instead of daily.
 
   tryCatch(
@@ -4509,7 +4757,11 @@ market_context <- function(
           if (nrow(sub_target) > 0 && .N > 0) {
             find_dot_cpp(close, date_time, h4_bias_id, as.list(sub_target))
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4525,7 +4777,11 @@ market_context <- function(
           if (nrow(sub_target) > 0 && .N > 0) {
             find_dot_cpp(close, date_time, h4_bias_id, as.list(sub_target))
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4592,9 +4848,9 @@ market_context <- function(
     }
   )
 
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 10. H1 ENTRY TRIGGER (Merge back onto main data.table) ---
-  # ========================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info(paste0(
@@ -4655,7 +4911,11 @@ market_context <- function(
             # replicate your logic. Filtered here to speed up C++ scans
             find_dol_cpp(close, date_time, h1_bias_id, as.list(sub_target))
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4674,7 +4934,11 @@ market_context <- function(
           if (nrow(sub_target) > 0 && .N > 0) {
             find_dol_cpp(close, date_time, h1_bias_id, as.list(sub_target))
           } else {
-            list(rep(NA_real_, .N), rep(NA_character_, .N))
+            list(
+              rep(NA_real_, .N),
+              rep(NA_character_, .N),
+              rep(NA_integer_, .N)
+            )
           }
         },
         by = .(asset_class, ticker)
@@ -4837,9 +5101,9 @@ market_context <- function(
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 11. CONFLUENCE CHECKING (HTF Zone Overlap)
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info("Checking higher timeframe confluence for entry_dol")
@@ -5024,9 +5288,9 @@ market_context <- function(
     }
   )
 
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 12. COLUMN SELECTION  (Required Output for exec_dt & h1_data) ---
-  # ============================================================================
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
       log_info("finalising column selection for execution table output")
@@ -5175,4 +5439,4 @@ market_context <- function(
   return(results)
 }
 
-################################################################################
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
