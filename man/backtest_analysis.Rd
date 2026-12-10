@@ -13,7 +13,7 @@ backtest_analysis(signal_list, engine_config)
 \item \code{h1_data} data.table with H1 candle data.
 }}
 
-\item{config}{A validated configuration list from \code{load_engine_config()}.
+\item{engine_config}{A validated configuration list from \code{load_engine_config()}.
 Must contain \code{analysis$signal_filter$risk_pct},
 \code{analysis$signal_filter$buffer_pipette}, and optionally
 \code{analysis$backtest$max_holding_candles}.}

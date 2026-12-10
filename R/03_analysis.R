@@ -94,8 +94,10 @@ signals_generator <- function(exec_list, engine_config) {
         stop("h1_executer must be a data.table.")
       }
 
-      if (!is.list(config)) {
-        stop("config must be a named list loaded from config.yml.")
+      if (!is.list(engine_config)) {
+        stop(
+          "engine_config must be a named list loaded from engine_config.yml."
+        )
       }
 
       # Minimum columns signal_engine needs to run.
@@ -432,7 +434,7 @@ signals_generator <- function(exec_list, engine_config) {
 #'     \item \code{signal_log} data.table containing trade signals.
 #'     \item \code{h1_data} data.table with H1 candle data.
 #'   }
-#' @param config A validated configuration list from `load_engine_config()`.
+#' @param engine_config A validated configuration list from `load_engine_config()`.
 #'   Must contain \code{analysis$signal_filter$risk_pct},
 #'   \code{analysis$signal_filter$buffer_pipette}, and optionally
 #'   \code{analysis$backtest$max_holding_candles}.
@@ -499,8 +501,10 @@ backtest_analysis <- function(signal_list, engine_config) {
         stop("h1_data must be a data.table.")
       }
 
-      if (!is.list(config)) {
-        stop("config must be a named list loaded from config.yml.")
+      if (!is.list(engine_config)) {
+        stop(
+          "engine_config must be a named list loaded from engine_config.yml."
+        )
       }
 
       required_signal_cols <- c(
@@ -565,7 +569,7 @@ backtest_analysis <- function(signal_list, engine_config) {
   # ============================================================================
   tryCatch(
     {
-      log_info("Reading backtest settings from config.")
+      log_info("Reading backtest settings from engine_config.")
 
       # Same risk percentage signal_engine() uses. This turns the R-multiple
       # result (pnl_r) into a real account percentage (pnl_pct).
@@ -623,7 +627,7 @@ backtest_analysis <- function(signal_list, engine_config) {
       )
 
       # Buffer pipette same as used for entry and initial SL
-      buffer_pip <- config$analysis$signal_filter$buffer_pipette
+      buffer_pip <- engine_config$analysis$signal_filter$buffer_pipette
 
       exit_results <- h1_data[
         signal_log,
@@ -1044,7 +1048,7 @@ backtest_analysis <- function(signal_list, engine_config) {
   #            A loss is always exactly -1.0 because the trade closed
   #            exactly at the stop loss by definition.
   #
-  # pnl_pct: pnl_r multiplied by risk_pct from config. This converts the
+  # pnl_pct: pnl_r multiplied by risk_pct from engine_config. This converts the
   #            R-multiple into the real account percentage this trade
   #            would have produced, assuming the risk rule was followed
   #            exactly as planned.

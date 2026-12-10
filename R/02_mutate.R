@@ -120,6 +120,16 @@ flag_anomalies <- function(dt, time_frame, lookback, k = 10) {
 # `dt`, same order.
 #' @noRd
 label_bars <- function(dt, time_frame, known_events) {
+  # known_events may arrive as a data.table (production, via
+  # load_engine_config()) or as a plain list (tests, hand-written configs).
+  # Normalise it so the .() alias and by = grouping below work either way.
+  if (!data.table::is.data.table(known_events)) {
+    known_events <- rbindlist(known_events, fill = TRUE)[, `:=`(
+      start = as.POSIXct(start, tz = "UTC"),
+      end = as.POSIXct(end, tz = "UTC")
+    )]
+  }
+
   # Bar length in seconds: a bar covers [date_time, date_time + bar_len)
   bar_len <- switch(
     time_frame,
@@ -1583,30 +1593,30 @@ institutional_mapping <- function(dt, engine_config) {
       # %between% simply returns FALSE for every row when that happens.
       dt[,
         `:=`(
-          bull_lower = roll::roll_quantile(
+          bull_lower = shift(roll::roll_quantile(
             bull_fvg_gap,
             width = window_size,
             p = bot_quant,
             min_obs = min_gap_obs
-          ),
-          bull_upper = roll::roll_quantile(
+          )),
+          bull_upper = shift(roll::roll_quantile(
             bull_fvg_gap,
             width = window_size,
             p = top_quant,
             min_obs = min_gap_obs
-          ),
-          bear_lower = roll::roll_quantile(
+          )),
+          bear_lower = shift(roll::roll_quantile(
             bear_fvg_gap,
             width = window_size,
             p = 1 - top_quant,
             min_obs = min_gap_obs
-          ),
-          bear_upper = roll::roll_quantile(
+          )),
+          bear_upper = shift(roll::roll_quantile(
             bear_fvg_gap,
             width = window_size,
             p = 1 - bot_quant,
             min_obs = min_gap_obs
-          )
+          ))
         ),
         by = .(asset_class, ticker)
       ]
@@ -1733,6 +1743,123 @@ institutional_mapping <- function(dt, engine_config) {
     }
   )
 
+  # # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # # 5. ORDER BLOCKS (OB with IDs) ---
+  # # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # tryCatch(
+  #   {
+  #     log_info(
+  #       paste0("Starting ", time_frame, " order blocks registry computation")
+  #     )
+  #
+  #     # At the current candle (the confirmation candle), look back 4 bars
+  #     # to check if there was a strong bearish OB candidate, and whether
+  #     # price has already expanded strongly away from it.
+  #     # This mirrors Section 4 exactly - detection on confirmation candle,
+  #     # both zone boundaries on the same row, no lookahead.
+  #     dt[,
+  #       `:=`(
+  #         # --- Bullish OB ---
+  #         # 4 bars ago was a strong bearish candle (the OB candidate) & current
+  #         # close shows strong bullish expansion from that candle's open
+  #         bull_ob_top = fifelse(
+  #           shift(open, 4) > shift(close, 4) &
+  #             shift(body_ratio, 4) >=
+  #               quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
+  #             log(
+  #               pmax(close, .Machine$double.xmin) /
+  #                 pmax(shift(open, 4), .Machine$double.xmin)
+  #             ) *
+  #               100 >=
+  #               quantile(abs(body_return), ob_quant, na.rm = TRUE),
+  #           shift(high, 4),
+  #           NA_real_
+  #         ),
+  #
+  #         bull_ob_bot = fifelse(
+  #           shift(open, 4) > shift(close, 4) &
+  #             shift(body_ratio, 4) >=
+  #               quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
+  #             log(
+  #               pmax(close, .Machine$double.xmin) /
+  #                 pmax(shift(open, 4), .Machine$double.xmin)
+  #             ) *
+  #               100 >=
+  #               quantile(abs(body_return), ob_quant, na.rm = TRUE),
+  #           shift(low, 4),
+  #           NA_real_
+  #         ),
+  #
+  #         # --- Bearish OB ---
+  #         # 4 bars ago was a strong bullish candle (the OB candidate) & current
+  #         # close shows strong bearish expansion from that candle's open
+  #         bear_ob_bot = fifelse(
+  #           shift(open, 4) < shift(close, 4) &
+  #             shift(body_ratio, 4) >=
+  #               quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
+  #             log(
+  #               pmax(close, .Machine$double.xmin) /
+  #                 pmax(shift(open, 4), .Machine$double.xmin)
+  #             ) *
+  #               100 <=
+  #               (quantile(abs(body_return), ob_quant, na.rm = TRUE) * -1),
+  #           shift(low, 4),
+  #           NA_real_
+  #         ),
+  #
+  #         bear_ob_top = fifelse(
+  #           shift(open, 4) < shift(close, 4) &
+  #             shift(body_ratio, 4) >=
+  #               quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
+  #             log(
+  #               pmax(close, .Machine$double.xmin) /
+  #                 pmax(shift(open, 4), .Machine$double.xmin)
+  #             ) *
+  #               100 <=
+  #               (quantile(abs(body_return), ob_quant, na.rm = TRUE) * -1),
+  #           shift(high, 4),
+  #           NA_real_
+  #         )
+  #       ),
+  #       by = .(asset_class, ticker)
+  #     ]
+  #
+  #     # Assign IDs using cumsum
+  #     dt[
+  #       !is.na(bull_ob_top),
+  #       `:=`(
+  #         bull_ob_id = seq_len(.N)
+  #       ),
+  #       by = .(asset_class, ticker)
+  #     ][
+  #       !is.na(bear_ob_bot),
+  #       `:=`(
+  #         bear_ob_id = seq_len(.N)
+  #       ),
+  #       by = .(asset_class, ticker)
+  #     ]
+  #
+  #     log_info(
+  #       paste0(
+  #         "Completed computing ",
+  #         time_frame,
+  #         " order blocks registry successfully"
+  #       )
+  #     )
+  #
+  #     dt
+  #   },
+  #   error = function(e) {
+  #     log_error(paste0(
+  #       "Error in computing ",
+  #       time_frame,
+  #       "order blocks registry: ",
+  #       e$message
+  #     ))
+  #     stop(e)
+  #   }
+  # )
+
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 5. ORDER BLOCKS (OB with IDs) ---
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -1742,77 +1869,153 @@ institutional_mapping <- function(dt, engine_config) {
         paste0("Starting ", time_frame, " order blocks registry computation")
       )
 
-      # At the current candle (the confirmation candle), look back 4 bars
-      # to check if there was a strong bearish OB candidate, and whether
-      # price has already expanded strongly away from it.
-      # This mirrors Section 4 exactly - detection on confirmation candle,
-      # both zone boundaries on the same row, no lookahead.
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      # Window sizes for the trailing rolling quantiles. Same values as
+      # Section 4 (the FVG block), so both sections measure "how big is
+      # normal" over the same horizon for a given timeframe.
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      window_size <- switch(
+        time_frame,
+        "weekly" = 26, # ~26 weeks in 6 months
+        "daily" = 63, # ~63 trading days in 3 months
+        "h4" = 126, # 6 H4 candles/day x 21 trading days
+        "h1" = 504 # 24 H1 candles/day x 21 trading days
+      )
+
+      min_obs <- switch(
+        time_frame,
+        "weekly" = 4,
+        "daily" = 8,
+        "h4" = 12,
+        "h1" = 24
+      )
+
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      # PRECOMPUTE TRAILING THRESHOLDS (this is the lookahead fix)
+      #
+      # The old code called quantile() on the WHOLE body_ratio and
+      # abs(body_return) columns inside the fifelse() below. That meant
+      # the threshold at row i used every row of the ticker — including
+      # rows after i. That is lookahead.
+      #
+      # Here we build two trailing threshold columns with the exact same
+      # pattern flag_anomalies() uses:
+      #
+      #     med_vol = shift(roll_med(volatility, win))
+      #
+      # applied to a rolling quantile instead of a rolling median:
+      #
+      #     ob_body_thresh = shift(roll::roll_quantile(body_ratio, ...))
+      #
+      # The shift() excludes the current candle from its own threshold,
+      # so at row i both thresholds depend only on rows strictly before i.
+      #
+      # Two thresholds are needed because the OB detector compares two
+      # different quantities:
+      #   * body_ratio   -> "was the 4-bars-ago candidate a strong candle?"
+      #                     uses the (1 - ob_quant) upper tail.
+      #   * abs(body_return) -> "has price expanded strongly since then?"
+      #                     uses the ob_quant upper tail.
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      dt[,
+        `:=`(
+          ob_body_thresh = shift(
+            roll::roll_quantile(
+              body_ratio,
+              width = window_size,
+              p = 1 - ob_quant,
+              min_obs = min_obs
+            )
+          ),
+          ob_ret_thresh = shift(
+            roll::roll_quantile(
+              abs(body_return),
+              width = window_size,
+              p = ob_quant,
+              min_obs = min_obs
+            )
+          )
+        ),
+        by = .(asset_class, ticker)
+      ]
+
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      # DETECTION (same decision rule as before, but using the trailing
+      # thresholds instead of whole-history quantiles).
+      #
+      # Only the threshold side of each comparison changed:
+      #   quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) -> ob_body_thresh
+      #   quantile(abs(body_return), ob_quant, na.rm = TRUE) -> ob_ret_thresh
+      # The shift(open,4)/shift(close,4) test, the log()*100 expansion
+      # test, and the zone value branches (shift(high,4)/shift(low,4)/
+      # NA_real_) are identical to before.
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
       dt[,
         `:=`(
           # --- Bullish OB ---
-          # 4 bars ago was a strong bearish candle (the OB candidate) & current
-          # close shows strong bullish expansion from that candle's open
           bull_ob_top = fifelse(
             shift(open, 4) > shift(close, 4) &
-              shift(body_ratio, 4) >=
-                quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
+              shift(body_ratio, 4) >= ob_body_thresh &
               log(
                 pmax(close, .Machine$double.xmin) /
                   pmax(shift(open, 4), .Machine$double.xmin)
               ) *
                 100 >=
-                quantile(abs(body_return), ob_quant, na.rm = TRUE),
+                ob_ret_thresh,
             shift(high, 4),
             NA_real_
           ),
 
           bull_ob_bot = fifelse(
             shift(open, 4) > shift(close, 4) &
-              shift(body_ratio, 4) >=
-                quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
+              shift(body_ratio, 4) >= ob_body_thresh &
               log(
                 pmax(close, .Machine$double.xmin) /
                   pmax(shift(open, 4), .Machine$double.xmin)
               ) *
                 100 >=
-                quantile(abs(body_return), ob_quant, na.rm = TRUE),
+                ob_ret_thresh,
             shift(low, 4),
             NA_real_
           ),
 
           # --- Bearish OB ---
-          # 4 bars ago was a strong bullish candle (the OB candidate) & current
-          # close shows strong bearish expansion from that candle's open
           bear_ob_bot = fifelse(
             shift(open, 4) < shift(close, 4) &
-              shift(body_ratio, 4) >=
-                quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
+              shift(body_ratio, 4) >= ob_body_thresh &
               log(
                 pmax(close, .Machine$double.xmin) /
                   pmax(shift(open, 4), .Machine$double.xmin)
               ) *
                 100 <=
-                (quantile(abs(body_return), ob_quant, na.rm = TRUE) * -1),
+                (ob_ret_thresh * -1),
             shift(low, 4),
             NA_real_
           ),
 
           bear_ob_top = fifelse(
             shift(open, 4) < shift(close, 4) &
-              shift(body_ratio, 4) >=
-                quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
+              shift(body_ratio, 4) >= ob_body_thresh &
               log(
                 pmax(close, .Machine$double.xmin) /
                   pmax(shift(open, 4), .Machine$double.xmin)
               ) *
                 100 <=
-                (quantile(abs(body_return), ob_quant, na.rm = TRUE) * -1),
+                (ob_ret_thresh * -1),
             shift(high, 4),
             NA_real_
           )
         ),
         by = .(asset_class, ticker)
       ]
+
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      # Drop the two working columns — they were only needed for the
+      # detection step above, and no downstream code uses them.
+      # Same cleanup style as Section 4, which drops bull_lower /
+      # bull_upper / bear_lower / bear_upper after detection.
+      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+      dt[, c("ob_body_thresh", "ob_ret_thresh") := NULL]
 
       # Assign IDs using cumsum
       dt[
@@ -1979,6 +2182,38 @@ institutional_mapping <- function(dt, engine_config) {
         time_frame,
         " registry"
       ))
+
+      # ----------------------------------------------------------------
+      # Guard: skip mitigation/invalidation on an empty registry.
+      #
+      # An all-flat ticker produces no swings, no FVGs and no OBs, so the
+      # registry is empty (0 rows). The grouped `:=` further down uses
+      # `.BY$asset_class` / `.BY$ticker` to build its `i` probe, and on a
+      # 0-row table there are no groups, so the probe evaluates to a
+      # length-0 RHS — data.table raises
+      #     "RHS of == is length 0 which is not 1 or nrow (N)"
+      # before the `if (nrow(sub_dt) > 0 && .N > 0)` branch ever runs.
+      #
+      # Skipping the step here, and pre-creating the four columns as
+      # zero-length POSIXct, keeps every downstream step (DOL table
+      # assembly, column selection, registry return) working because
+      # those steps only need the columns to exist — they don't care
+      # whether the registry has rows.
+      # ----------------------------------------------------------------
+      if (nrow(get(registry)) == 0L) {
+        get(registry)[, `:=`(
+          invalidated_at = as.POSIXct(character(0), tz = "UTC"),
+          mit_swing_at = as.POSIXct(character(0), tz = "UTC"),
+          mit_zone_prox_at = as.POSIXct(character(0), tz = "UTC"),
+          mit_zone_dist_at = as.POSIXct(character(0), tz = "UTC")
+        )]
+        log_info(paste0(
+          "Empty ",
+          time_frame,
+          " registry: skipping mitigation/invalidation processing."
+        ))
+        return(get(registry))
+      }
 
       # Define the active interval for each level
       # (from formed_at to mitigated_at, inclusive)

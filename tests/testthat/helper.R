@@ -25,12 +25,17 @@ make_valid_engine_config <- function() {
       )
     ),
     asset_classes = list(
-      names = c("Currency_Pairs", "Metals"),
+      names = c("Currency_Pairs", "Metals", "Commodity_Futures"),
       Currency_Pairs = list(
         tickers = c("audcad", "eurusd", "gbpjpy")
       ),
       Metals = list(
         tickers = c("xagusd", "xauusd")
+      ),
+      # Known to the config, but never saved in tests. Lets the tests exercise
+      # the "real asset class with no results" branch of get_result().
+      Commodity_Futures = list(
+        tickers = c("cb.f", "gc.f")
       )
     ),
     conversion = list(
@@ -154,7 +159,8 @@ make_valid_engine_config <- function() {
         name = "Gold crash",
         start = "2013-04-12 00:00:00",
         end = "2013-04-16 00:00:00",
-        tickers = c("xauusd", "xagusd")
+        tickers = c("xauusd", "xagusd"),
+        note = "Record highs then a sharp fall"
       )
     )
   )

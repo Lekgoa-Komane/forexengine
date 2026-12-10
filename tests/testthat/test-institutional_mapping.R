@@ -114,7 +114,7 @@ run_mapping <- function(dt, config) institutional_mapping(dt, config)
 # ============================================================================
 
 test_that("errors when input is not a data.table", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   df <- as.data.frame(make_mapping_input())
 
   expect_error(
@@ -124,7 +124,7 @@ test_that("errors when input is not a data.table", {
 })
 
 test_that("errors when required columns are missing (daily path)", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   bad <- make_mapping_input(time_frame = "daily")[, volume := NULL]
 
   expect_error(
@@ -134,7 +134,7 @@ test_that("errors when required columns are missing (daily path)", {
 })
 
 test_that("errors when required columns are missing (h1 path)", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   bad <- make_mapping_input(time_frame = "h1")[, asset_class := NULL]
 
   expect_error(
@@ -144,7 +144,7 @@ test_that("errors when required columns are missing (h1 path)", {
 })
 
 test_that("errors when lookback_period is NULL for the timeframe", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   config$analysis$trend_filter$h1$lookback_period <- NULL
   dt <- make_mapping_input(time_frame = "h1")
 
@@ -161,7 +161,7 @@ test_that("errors when lookback_period is NULL for the timeframe", {
 # ============================================================================
 
 test_that("returns the four expected named elements for h1", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -179,7 +179,7 @@ test_that("returns the four expected named elements for h1", {
 })
 
 test_that("returns the four expected named elements for daily", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "daily", n_bars = 90L)
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -196,7 +196,7 @@ test_that("returns the four expected named elements for daily", {
 # ============================================================================
 
 test_that("h1_data contains all required renamed columns", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -236,7 +236,7 @@ test_that("h1_data contains all required renamed columns", {
 })
 
 test_that("non-h1 data omits session columns", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "daily", n_bars = 90L)
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -248,7 +248,7 @@ test_that("non-h1 data omits session columns", {
 })
 
 test_that("registry has the expected schema", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   reg <- suppressWarnings(run_mapping(dt, config))$h1_registry
@@ -279,7 +279,7 @@ test_that("registry has the expected schema", {
 })
 
 test_that("dol_table has the expected schema", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   dol <- suppressWarnings(run_mapping(dt, config))$h1_dol_table
@@ -302,7 +302,7 @@ test_that("dol_table has the expected schema", {
 })
 
 test_that("swings table exposes the documented swing columns", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   sw <- suppressWarnings(run_mapping(dt, config))$swings
@@ -331,7 +331,7 @@ test_that("swings table exposes the documented swing columns", {
 # ============================================================================
 
 test_that("row count and key columns are preserved in *_data", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -342,7 +342,7 @@ test_that("row count and key columns are preserved in *_data", {
 })
 
 test_that("trend_state only contains bullish/bearish/NA", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -356,7 +356,7 @@ test_that("trend_state only contains bullish/bearish/NA", {
 })
 
 test_that("choch_type and bos_type only use documented labels", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -378,7 +378,7 @@ test_that("choch_type and bos_type only use documented labels", {
 })
 
 test_that("sweep_type only uses documented labels", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -392,7 +392,7 @@ test_that("sweep_type only uses documented labels", {
 })
 
 test_that("registry formed_at values exist in the source data", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -404,7 +404,7 @@ test_that("registry formed_at values exist in the source data", {
 })
 
 test_that("registry zones have bottom <= top for FVG/OB types", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   reg <- suppressWarnings(run_mapping(dt, config))$h1_registry
@@ -418,7 +418,7 @@ test_that("registry zones have bottom <= top for FVG/OB types", {
 })
 
 test_that("registry only contains documented type values", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   reg <- suppressWarnings(run_mapping(dt, config))$h1_registry
@@ -438,7 +438,7 @@ test_that("registry only contains documented type values", {
 })
 
 test_that("every registry type_id is unique within ticker+type", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   reg <- suppressWarnings(run_mapping(dt, config))$h1_registry
@@ -449,7 +449,7 @@ test_that("every registry type_id is unique within ticker+type", {
 })
 
 test_that("dol_table rows reference registered type_ids", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -461,7 +461,7 @@ test_that("dol_table rows reference registered type_ids", {
 })
 
 test_that("dol_table window_start <= window_end where present", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   dol <- suppressWarnings(run_mapping(dt, config))$h1_dol_table
@@ -472,7 +472,7 @@ test_that("dol_table window_start <= window_end where present", {
 })
 
 test_that("registry invalidation timestamps are >= formation timestamps", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   reg <- suppressWarnings(run_mapping(dt, config))$h1_registry
@@ -483,7 +483,7 @@ test_that("registry invalidation timestamps are >= formation timestamps", {
 })
 
 test_that("kill_zone is logical and present only for h1", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -493,7 +493,7 @@ test_that("kill_zone is logical and present only for h1", {
 })
 
 test_that("make_valid_config provides sessions in the shape institutional_mapping reads", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   s <- cfg$analysis$sessions
   expect_true(!is.null(s$london$standard_time$start))
   expect_true(!is.null(s$london$standard_time$end))
@@ -505,7 +505,7 @@ test_that("make_valid_config provides sessions in the shape institutional_mappin
 })
 
 test_that("pip_conv matches regex-based config factor", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(
     time_frame = "h1",
     tickers = c("audcad", "gbpjpy") # one JPY, one non-JPY
@@ -525,7 +525,7 @@ test_that("pip_conv matches regex-based config factor", {
 })
 
 test_that("session labels only use Tokyo/London/NY/NA", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 48L)
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -541,7 +541,7 @@ test_that("session labels only use Tokyo/London/NY/NA", {
 # ============================================================================
 
 test_that("respects custom lookback_period for each timeframe", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   config$analysis$trend_filter$h1$lookback_period <- 5L
 
   dt <- make_mapping_input(time_frame = "h1")
@@ -551,7 +551,7 @@ test_that("respects custom lookback_period for each timeframe", {
 })
 
 test_that("handles custom swing/noise/OB/CHoCH quantiles", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   config$analysis$swing_filter$noise_filter <- 0.80
   config$analysis$swing_filter$sw_gap_bot <- 0.20
   config$analysis$swing_filter$sw_gap_top <- 0.80
@@ -564,7 +564,7 @@ test_that("handles custom swing/noise/OB/CHoCH quantiles", {
 })
 
 test_that("handles custom signal_filter quantiles (FVG band)", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   config$analysis$trend_filter$signal_filter$lower_gap <- 0.30
   config$analysis$trend_filter$signal_filter$upper_gap <- 0.90
 
@@ -576,7 +576,7 @@ test_that("handles custom signal_filter quantiles (FVG band)", {
 })
 
 # test_that("flat-price input does not crash (known hardening gap)", {
-#   config <- make_valid_config()
+#   config <- make_valid_engine_config()
 #   flat <- make_flat_input(time_frame = "h1", n_bars = 60L)
 ##   # institutional_mapping() currently crashes on all-flat data inside
 #   # the swing dedup step (`min(swing_price)` on all-NA). If you harden
@@ -588,7 +588,7 @@ test_that("handles custom signal_filter quantiles (FVG band)", {
 # })
 
 test_that("flat-price input does not crash", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   flat <- make_flat_input(time_frame = "h1", n_bars = 60L)
 
   expect_no_error(suppressWarnings(run_mapping(flat, config)))
@@ -599,7 +599,7 @@ test_that("flat-price input does not crash", {
 # ============================================================================
 
 test_that("daily path requires and preserves volume/open_interest inputs", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "daily", n_bars = 90L)
 
   expect_true(all(c("volume", "open_interest") %in% names(dt)))
@@ -609,7 +609,7 @@ test_that("daily path requires and preserves volume/open_interest inputs", {
 })
 
 test_that("non-h1/h4 timeframes all use the same mapping path", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
 
   for (tf in c("daily", "weekly")) {
     dt <- make_mapping_input(time_frame = tf, n_bars = 90L)
@@ -623,7 +623,7 @@ test_that("non-h1/h4 timeframes all use the same mapping path", {
 # ============================================================================
 
 test_that("h4 path runs without session columns", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h4", n_bars = 120L)
 
   res <- suppressWarnings(run_mapping(dt, config))
@@ -641,7 +641,7 @@ test_that("h4 path runs without session columns", {
 # ============================================================================
 
 test_that("extreme spike bar does not crash the pipeline", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
   dt[
@@ -660,7 +660,7 @@ test_that("extreme spike bar does not crash the pipeline", {
 # ============================================================================
 
 test_that("synthetic gap produces at least one FVG when band is wide", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   config$analysis$trend_filter$signal_filter$lower_gap <- 0.00
   config$analysis$trend_filter$signal_filter$upper_gap <- 1.00
 
@@ -680,7 +680,7 @@ test_that("synthetic gap produces at least one FVG when band is wide", {
 })
 
 test_that("loose OB filter runs cleanly", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   config$analysis$swing_filter$ob_filter <- 0.10
 
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
@@ -694,7 +694,7 @@ test_that("loose OB filter runs cleanly", {
 # ============================================================================
 
 test_that("DST boundaries are computed for multiple years", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   n <- 120L
   dt <- data.table(
     date_time = as.POSIXct("2021-03-20 00:00:00", tz = "UTC") +
@@ -713,7 +713,7 @@ test_that("DST boundaries are computed for multiple years", {
 })
 
 test_that("single-year DST branch completes cleanly", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   n <- 48L
   dt <- data.table(
     date_time = as.POSIXct("2020-06-01 00:00:00", tz = "UTC") +
@@ -738,7 +738,7 @@ test_that("single-year DST branch completes cleanly", {
 # ============================================================================
 
 test_that("running twice on identical input yields identical output", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 120L)
 
   r1 <- suppressWarnings(run_mapping(copy(dt), config))
@@ -750,7 +750,7 @@ test_that("running twice on identical input yields identical output", {
 })
 
 test_that("multi-ticker input produces per-ticker state", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(
     time_frame = "h1",
     n_bars = 120L,
@@ -766,7 +766,7 @@ test_that("multi-ticker input produces per-ticker state", {
 # ============================================================================
 
 test_that("swings swing_type only contains high/low", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   sw <- suppressWarnings(run_mapping(dt, config))$swings
@@ -776,7 +776,7 @@ test_that("swings swing_type only contains high/low", {
 })
 
 test_that("swings structure values are HH/HL/LH/LL/NA", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   sw <- suppressWarnings(run_mapping(dt, config))$swings
@@ -789,7 +789,7 @@ test_that("swings structure values are HH/HL/LH/LL/NA", {
 })
 
 test_that("swings bias values are bullish/bearish/range/NA", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 200L)
 
   sw <- suppressWarnings(run_mapping(dt, config))$swings
@@ -806,7 +806,7 @@ test_that("swings bias values are bullish/bearish/range/NA", {
 # ============================================================================
 
 test_that("errors when dt has multiple timeframe values", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
   dt[1, timeframe := "daily"]
 
@@ -814,7 +814,7 @@ test_that("errors when dt has multiple timeframe values", {
 })
 
 # test_that("errors when config is missing sessions (h1 path)", {
-#   config <- make_valid_config()
+#   config <- make_valid_engine_config()
 #   config$analysis$sessions <- NULL
 #   dt <- make_mapping_input(time_frame = "h1")
 #
@@ -825,7 +825,7 @@ test_that("errors when dt has multiple timeframe values", {
 # })
 
 test_that("NULL sessions yields NA session labels (no crash)", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   config$analysis$sessions <- NULL
   dt <- make_mapping_input(time_frame = "h1")
 
@@ -843,7 +843,7 @@ test_that("NULL sessions yields NA session labels (no crash)", {
 # ============================================================================
 
 test_that("large-ish input completes in reasonable time", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1", n_bars = 400L)
 
   t0 <- Sys.time()
@@ -996,7 +996,7 @@ test_that("choch_level default: range mode falls back to range_lo when range_hi 
 # INSTITUTIONAL_MAPPING ERROR-HANDLER COVERAGE
 # ==============================================================================
 test_that("TEMP: a series with no swings at all", {
-  config <- make_valid_config()
+  config <- make_valid_engine_config()
   px <- 1.2 + (seq_len(60) - 1) * 1e-4
   rising <- make_flat_input(time_frame = "h1", n_bars = 60L)
   rising[, `:=`(open = px, high = px, low = px, close = px)]

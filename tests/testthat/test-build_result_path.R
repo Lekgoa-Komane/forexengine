@@ -190,7 +190,7 @@ test_that("stops when the forexengine config keys are missing", {
   cfg$paths$forexengine$output_base <- NULL
   expect_error(
     build_result_path(cfg, "registry", "weekly", "Currency_Pairs", "audcad"),
-    "Config is missing `paths$forexengine$output_base`.",
+    "engine_config is missing `paths$forexengine$output_base`.",
     fixed = TRUE
   )
 
@@ -198,7 +198,7 @@ test_that("stops when the forexengine config keys are missing", {
   cfg$paths$forexengine$table_names <- NULL
   expect_error(
     build_result_path(cfg, "registry", "weekly", "Currency_Pairs", "audcad"),
-    "Config is missing `paths$forexengine$table_names`.",
+    "engine_config is missing `paths$forexengine$table_names`.",
     fixed = TRUE
   )
 
@@ -206,17 +206,17 @@ test_that("stops when the forexengine config keys are missing", {
   cfg$paths$forexengine <- NULL
   expect_error(
     build_result_path(cfg, "registry", "weekly", "Currency_Pairs", "audcad"),
-    "Config is missing `paths$forexengine$output_base`.",
+    "engine_config is missing `paths$forexengine$output_base`.",
     fixed = TRUE
   )
 })
 
-test_that("stops when the timeframe has no folder in the config", {
+test_that("stops when the timeframe has no folder in the engine_config", {
   cfg <- make_valid_engine_config()
 
   expect_error(
     build_result_path(cfg, "registry", "yearly", "Currency_Pairs", "audcad"),
-    "Config has no `paths$frequency_folders` entry for 'yearly'.",
+    "engine_config has no `paths$frequency_folders` entry for 'yearly'.",
     fixed = TRUE
   )
 })

@@ -17,8 +17,8 @@
 #'
 #' @return A named list holding `known_events` (a data.table with columns
 #'   `name`, `start`, `end`, `currencies`, `tickers`, `note`) plus the
-#'   validated `analysis`, `paper_trading`, `database`, and `pipeline`
-#'   sub-configs.
+#'   validated `paths`, `asset_classes`, `conversion`, `analysis`,
+#'   `paper_trading`, `database`, and `pipeline` sub-configs.
 #'
 #' @importFrom fs file_exists
 #' @importFrom yaml read_yaml
@@ -125,12 +125,12 @@ load_engine_config <- function(
   required_top_level <- c(
     "paths",
     "asset_classes",
+    "known_events",
     "conversion",
     "analysis",
     "paper_trading",
     "database",
-    "pipeline",
-    "known_events"
+    "pipeline"
   )
 
   missing_top_level <- setdiff(required_top_level, names(engine_config))
@@ -146,7 +146,121 @@ load_engine_config <- function(
   }
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 2. known_events
+  # 2. paths
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # Shape validation only - no filesystem checks. Every path in this section
+  # is either a write target (the engine creates it) or a relative folder
+  # name, so none of them need to exist at load time.
+  .require_keys(
+    engine_config$paths,
+    c("forexengine", "frequency_folders"),
+    "paths"
+  )
+
+  .require_keys(
+    engine_config$paths$forexengine,
+    c("output_base", "table_names", "db_dir"),
+    "paths$forexengine"
+  )
+
+  for (k in c("output_base", "db_dir")) {
+    if (!.is_scalar_chr(engine_config$paths$forexengine[[k]])) {
+      .fail(sprintf(
+        "paths$forexengine$%s must be a non-empty character string",
+        k
+      ))
+    }
+  }
+
+  tbl_names <- engine_config$paths$forexengine$table_names
+  if (!is.character(tbl_names) || length(tbl_names) == 0) {
+    .fail("paths$forexengine$table_names must be a non-empty character vector")
+  }
+  if (any(!nzchar(tbl_names))) {
+    .fail("paths$forexengine$table_names must not contain empty strings")
+  }
+  if (anyDuplicated(tbl_names) > 0) {
+    .fail(sprintf(
+      "paths$forexengine$table_names has duplicates: %s",
+      paste(unique(tbl_names[duplicated(tbl_names)]), collapse = ", ")
+    ))
+  }
+
+  .require_keys(
+    engine_config$paths$frequency_folders,
+    c("quarterly", "monthly", "weekly", "daily", "h4", "h1"),
+    "paths$frequency_folders"
+  )
+  for (k in c("quarterly", "monthly", "weekly", "daily", "h4", "h1")) {
+    if (!.is_scalar_chr(engine_config$paths$frequency_folders[[k]])) {
+      .fail(sprintf(
+        "paths$frequency_folders$%s must be a non-empty character string",
+        k
+      ))
+    }
+  }
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # 3. asset_classes
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  if (!"names" %in% names(engine_config$asset_classes)) {
+    .fail("asset_classes section missing 'names' key")
+  }
+
+  ac_names <- engine_config$asset_classes$names
+  if (!is.character(ac_names) || length(ac_names) == 0) {
+    .fail("asset_classes$names must be a non-empty character vector")
+  }
+  if (any(!nzchar(ac_names))) {
+    .fail("asset_classes$names must not contain empty strings")
+  }
+  if (anyDuplicated(ac_names) > 0) {
+    .fail(sprintf(
+      "asset_classes$names has duplicates: %s",
+      paste(unique(ac_names[duplicated(ac_names)]), collapse = ", ")
+    ))
+  }
+
+  for (asset in ac_names) {
+    label <- sprintf("asset_classes.%s", asset)
+    if (!asset %in% names(engine_config$asset_classes)) {
+      .fail(sprintf(
+        "Asset class '%s' listed in names but not defined in asset_classes",
+        asset
+      ))
+    }
+
+    .require_keys(engine_config$asset_classes[[asset]], "tickers", label)
+
+    tk <- engine_config$asset_classes[[asset]]$tickers
+    if (!is.character(tk) || length(tk) == 0) {
+      .fail(sprintf("%s$tickers must be a non-empty character vector", label))
+    }
+    if (any(!nzchar(tk))) {
+      .fail(sprintf("%s$tickers must not contain empty strings", label))
+    }
+    if (any(tk != tolower(tk))) {
+      .fail(sprintf(
+        "%s$tickers must be lower case (e.g. xauusd), got: %s",
+        label,
+        paste(unique(tk[tk != tolower(tk)]), collapse = ", ")
+      ))
+    }
+  }
+
+  log_info(
+    "Validated paths (table_names: {n}) and asset_classes ({k} classes, {t} tickers)",
+    n = length(tbl_names),
+    k = length(ac_names),
+    t = sum(vapply(
+      ac_names,
+      function(a) length(engine_config$asset_classes[[a]]$tickers),
+      integer(1)
+    ))
+  )
+
+  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+  # 4. known_events
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   events <- engine_config$known_events
 
@@ -248,7 +362,7 @@ load_engine_config <- function(
   )
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 3. conversion
+  # 5. conversion
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   .require_keys(engine_config$conversion, c("pip_factor"), "conversion")
 
@@ -281,7 +395,7 @@ load_engine_config <- function(
   }
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 4. analysis
+  # 6. analysis
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   .require_keys(
     engine_config$analysis,
@@ -521,7 +635,7 @@ load_engine_config <- function(
   }
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 5. paper_trading
+  # 7. paper_trading
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   .require_keys(
     engine_config$paper_trading,
@@ -575,7 +689,7 @@ load_engine_config <- function(
   }
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 6. database
+  # 8. database
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   db <- engine_config$database
   .require_keys(
@@ -641,7 +755,7 @@ load_engine_config <- function(
   }
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 7. pipeline
+  # 9. pipeline
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   pl <- engine_config$pipeline
   .require_keys(pl, c("parallel", "cache", "retry"), "pipeline")
@@ -706,7 +820,8 @@ load_engine_config <- function(
     paste(
       "Engine configuration loaded:",
       nrow(known_events),
-      "known events; analysis, paper_trading, database, pipeline validated"
+      "known events; paths, asset_classes, analysis, paper_trading,",
+      "database, pipeline validated"
     )
   )
 
