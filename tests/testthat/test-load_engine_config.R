@@ -22,6 +22,8 @@ test_that("load_engine_config returns the validated sections and events", {
     c(
       "known_events",
       "conversion",
+      "paths",
+      "asset_classes",
       "analysis",
       "paper_trading",
       "database",
@@ -64,6 +66,8 @@ test_that("load_engine_config errors when a top-level section is missing", {
   for (section in c(
     "known_events",
     "conversion",
+    "paths",
+    "asset_classes",
     "analysis",
     "paper_trading",
     "database",
@@ -139,6 +143,74 @@ test_that("load_engine_config validates conversion pip_factor", {
       expect_rejected(function(c) { c$conversion$pip_factor[[k]] <- bad; c }, paste0("conversion$pip_factor$", k, " must be a number > 0"))
     }
   }
+})
+
+# ---- paths -------------------------------------------------------------------
+
+test_that("load_engine_config returns the paths and asset classes", {
+  cfg <- make_valid_engine_config()
+  result <- load_engine_config(write_temp_engine_config(cfg))
+
+  expect_equal(
+    result$paths$forexengine$output_base,
+    cfg$paths$forexengine$output_base
+  )
+  expect_equal(result$paths$forexengine$db_dir, cfg$paths$forexengine$db_dir)
+  expect_equal(
+    unlist(result$paths$forexengine$table_names),
+    c("registry", "bos_choch", "reversal_watch")
+  )
+  expect_equal(result$paths$frequency_folders$weekly, "weekly")
+  expect_equal(unlist(result$asset_classes$names), c("Currency_Pairs", "Metals"))
+  expect_equal(
+    unlist(result$asset_classes$Metals$tickers),
+    c("xagusd", "xauusd")
+  )
+})
+
+test_that("load_engine_config validates paths$forexengine", {
+  expect_rejected(function(c) { c$paths$forexengine <- NULL; c }, "paths section missing required keys: forexengine")
+  expect_rejected(function(c) { c$paths$frequency_folders <- NULL; c }, "paths section missing required keys: frequency_folders")
+  expect_rejected(function(c) { c$paths$forexengine$db_dir <- NULL; c }, "paths$forexengine section missing required keys: db_dir")
+  for (k in c("output_base", "db_dir")) {
+    for (bad in list("", 5, TRUE)) {
+      expect_rejected(function(c) { c$paths$forexengine[[k]] <- bad; c }, paste0("paths$forexengine$", k, " must be a non-empty character string"))
+    }
+  }
+  expect_rejected(function(c) { c$paths$forexengine$table_names <- list(); c }, "table_names must be a non-empty character vector")
+  expect_rejected(function(c) { c$paths$forexengine$table_names <- 5L; c }, "table_names must be a non-empty character vector")
+  expect_rejected(function(c) { c$paths$forexengine$table_names <- c("registry", "", "bos_choch"); c }, "table_names must not contain empty strings")
+  expect_rejected(function(c) { c$paths$forexengine$table_names <- c("registry", "registry", "bos_choch"); c }, "table_names has duplicates: registry")
+  expect_accepted(function(c) { c$paths$forexengine$table_names <- c("registry", "bos_choch", "reversal_watch", "signal_log"); c })
+})
+
+test_that("load_engine_config validates paths$frequency_folders", {
+  for (tf in c("quarterly", "monthly", "weekly", "daily", "h4", "h1")) {
+    expect_rejected(function(c) { c$paths$frequency_folders[[tf]] <- NULL; c }, paste0("paths$frequency_folders section missing required keys: ", tf))
+    for (bad in list("", 5, TRUE)) {
+      expect_rejected(function(c) { c$paths$frequency_folders[[tf]] <- bad; c }, paste0("paths$frequency_folders$", tf, " must be a non-empty character string"))
+    }
+  }
+})
+
+# ---- asset_classes -----------------------------------------------------------
+
+test_that("load_engine_config validates asset_classes names", {
+  expect_rejected(function(c) { c$asset_classes$names <- NULL; c }, "asset_classes section missing 'names' key")
+  expect_rejected(function(c) { c$asset_classes$names <- list(); c }, "asset_classes$names must be a non-empty character vector")
+  expect_rejected(function(c) { c$asset_classes$names <- 5L; c }, "asset_classes$names must be a non-empty character vector")
+  expect_rejected(function(c) { c$asset_classes$names <- c("Currency_Pairs", ""); c }, "asset_classes$names must not contain empty strings")
+  expect_rejected(function(c) { c$asset_classes$names <- c("Metals", "Metals"); c }, "asset_classes$names has duplicates: Metals")
+  expect_rejected(function(c) { c$asset_classes$names <- c("Currency_Pairs", "Metals", "Crypto"); c }, "Asset class 'Crypto' listed in names but not defined in asset_classes")
+})
+
+test_that("load_engine_config validates asset_classes tickers", {
+  expect_rejected(function(c) { c$asset_classes$Metals$tickers <- NULL; c }, "asset_classes.Metals section missing required keys: tickers")
+  expect_rejected(function(c) { c$asset_classes$Metals$tickers <- list(); c }, "asset_classes.Metals$tickers must be a non-empty character vector")
+  expect_rejected(function(c) { c$asset_classes$Metals$tickers <- 5L; c }, "asset_classes.Metals$tickers must be a non-empty character vector")
+  expect_rejected(function(c) { c$asset_classes$Metals$tickers <- c("xagusd", ""); c }, "asset_classes.Metals$tickers must not contain empty strings")
+  expect_rejected(function(c) { c$asset_classes$Metals$tickers <- c("xagusd", "XAUUSD"); c }, "asset_classes.Metals$tickers must be lower case (e.g. xauusd), got: XAUUSD")
+  expect_accepted(function(c) { c$asset_classes$Metals$tickers <- c("xagusd", "xauusd", "gc.f"); c })
 })
 
 # ---- analysis: sessions ------------------------------------------------------

@@ -13,7 +13,7 @@ journal_with_trades <- function(cfg, env = parent.frame()) {
 # ---- What it changes ---------------------------------------------------------
 
 test_that("saves a note for the trade with that signal_id", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   update_journal_review(con, "s-1", list(notes = "good entry"))
@@ -23,7 +23,7 @@ test_that("saves a note for the trade with that signal_id", {
 })
 
 test_that("only the trade asked for is changed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   update_journal_review(con, "s-1", list(notes = "good entry"))
@@ -35,7 +35,7 @@ test_that("only the trade asked for is changed", {
 })
 
 test_that("can save all five review fields at once", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   update_journal_review(
@@ -59,7 +59,7 @@ test_that("can save all five review fields at once", {
 })
 
 test_that("fields that are not given are left as they were", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
   update_journal_review(con, "s-1", list(emotion_rating = 4L, notes = "first"))
 
@@ -71,7 +71,7 @@ test_that("fields that are not given are left as they were", {
 })
 
 test_that("a field can be cleared with NA", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
   update_journal_review(con, "s-1", list(notes = "to be cleared"))
 
@@ -81,7 +81,7 @@ test_that("a field can be cleared with NA", {
 })
 
 test_that("the trade's own data is not touched", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
   before <- read_trades(con)
 
@@ -93,7 +93,7 @@ test_that("the trade's own data is not touched", {
 })
 
 test_that("updated_at moves for that trade only", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
   set_all(con, "updated_at", "2020-01-01 00:00:00")
 
@@ -106,7 +106,7 @@ test_that("updated_at moves for that trade only", {
 })
 
 test_that("returns TRUE without printing it", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   res <- withVisible(update_journal_review(con, "s-1", list(notes = "x")))
@@ -116,7 +116,7 @@ test_that("returns TRUE without printing it", {
 })
 
 test_that("a signal_id that is a number finds the trade", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   bt[, signal_id := 1:5]
@@ -128,7 +128,7 @@ test_that("a signal_id that is a number finds the trade", {
 })
 
 test_that("quotes and SQL words in a note are saved as plain text", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
   nasty <- "it's a \"test\"; DROP TABLE trades; --"
 
@@ -140,7 +140,7 @@ test_that("quotes and SQL words in a note are saved as plain text", {
 })
 
 test_that("a review survives the next sync", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
   update_journal_review(con, "s-1", list(notes = "kept", setup_quality = 4L))
 
@@ -154,7 +154,7 @@ test_that("a review survives the next sync", {
 # ---- What it refuses ---------------------------------------------------------
 
 test_that("stops when no trade has that signal_id, and changes nothing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   expect_error(
@@ -166,7 +166,7 @@ test_that("stops when no trade has that signal_id, and changes nothing", {
 })
 
 test_that("stops when review_data is empty", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   expect_error(
@@ -182,7 +182,7 @@ test_that("stops when review_data is empty", {
 })
 
 test_that("stops when review_data has no field names", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   expect_error(
@@ -198,7 +198,7 @@ test_that("stops when review_data has no field names", {
 })
 
 test_that("stops on a field that is not a review field, and changes nothing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   expect_error(
@@ -211,7 +211,7 @@ test_that("stops on a field that is not a review field, and changes nothing", {
 })
 
 test_that("stops when signal_id is not one non-empty value", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
   msg <- "`signal_id` must be one non-empty text value."
 
@@ -238,7 +238,7 @@ test_that("stops when signal_id is not one non-empty value", {
 })
 
 test_that("the table's own rules still apply to a rating", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
 
   expect_error(
@@ -253,7 +253,7 @@ test_that("the table's own rules still apply to a rating", {
 })
 
 test_that("stops when the connection is closed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_trades(cfg)
   DBI::dbDisconnect(con)
 

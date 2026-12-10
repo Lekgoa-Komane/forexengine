@@ -312,7 +312,7 @@ compute_swing_bias <- function(
   sw_gap,
   q_bot,
   q_top,
-  min_obs = 8L
+  min_obs
 ) {
   n <- length(sw_gap)
   out <- rep(NA_character_, n)

@@ -583,7 +583,7 @@ connect_journal_db <- function(engine_config) {
   log_info("Starting SQLite database table creation")
 
   # ============================================================================
-  # PRE-DEFINE DATABASE FILTERS (from config)
+  # PRE-DEFINE DATABASE FILTERS (from engine_config)
   # ============================================================================
   log_info(
     paste0("Pre-defining database filters")

@@ -17,8 +17,8 @@ configuration file. Defaults to
 \value{
 A named list holding \code{known_events} (a data.table with columns
 \code{name}, \code{start}, \code{end}, \code{currencies}, \code{tickers}, \code{note}) plus the
-validated \code{analysis}, \code{paper_trading}, \code{database}, and \code{pipeline}
-sub-configs.
+validated \code{paths}, \code{asset_classes}, \code{conversion}, \code{analysis},
+\code{paper_trading}, \code{database}, and \code{pipeline} sub-configs.
 }
 \description{
 Reads the forexengine YAML file, checks every section and every known

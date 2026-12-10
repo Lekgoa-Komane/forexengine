@@ -14,7 +14,7 @@ close_later <- function(con, env = parent.frame()) {
 }
 
 test_that("connecting creates the database file named from the config", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   con <- close_later(connect_paper_trading_db(cfg))
 
@@ -24,7 +24,7 @@ test_that("connecting creates the database file named from the config", {
 })
 
 test_that("the file name comes from the config", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$database$table_prefixes$paper_trade <- "my_paper"
 
   con <- close_later(connect_paper_trading_db(cfg))
@@ -35,7 +35,7 @@ test_that("the file name comes from the config", {
 })
 
 test_that("creates the folder when it is missing, even several levels deep", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$forexengine$db_dir <- file.path(
     tempfile("missing"),
     "deeper",
@@ -49,7 +49,7 @@ test_that("creates the folder when it is missing, even several levels deep", {
 })
 
 test_that("connecting alone does not create the table", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   con <- close_later(connect_paper_trading_db(cfg))
 
@@ -57,7 +57,7 @@ test_that("connecting alone does not create the table", {
 })
 
 test_that("init_paper_trading_db returns an open connection with the table", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   con <- close_later(init_paper_trading_db(cfg))
 
@@ -66,7 +66,7 @@ test_that("init_paper_trading_db returns an open connection with the table", {
 })
 
 test_that("the table has every column the app and readers use", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- close_later(init_paper_trading_db(cfg))
 
   needed <- c(
@@ -110,7 +110,7 @@ test_that("the table has every column the app and readers use", {
 })
 
 test_that("creating the table twice is safe and keeps the data", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- close_later(init_paper_trading_db(cfg))
   insert_paper_trade(con, make_paper_trade("p-1", "2026-09-01 08:00:00"))
 
@@ -123,7 +123,7 @@ test_that("creating the table twice is safe and keeps the data", {
 })
 
 test_that("starting again keeps the saved trades", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   first <- init_paper_trading_db(cfg)
   insert_paper_trade(first, make_paper_trade("p-1", "2026-09-01 08:00:00"))
   DBI::dbDisconnect(first)
@@ -134,7 +134,7 @@ test_that("starting again keeps the saved trades", {
 })
 
 test_that("a new trade gets the table's defaults", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- close_later(init_paper_trading_db(cfg))
 
   DBI::dbExecute(
@@ -151,7 +151,7 @@ test_that("a new trade gets the table's defaults", {
 })
 
 test_that("stops with an error when the database cannot be opened", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   blocker <- tempfile("blocker")
   writeLines("not a folder", blocker)
   cfg$paths$forexengine$db_dir <- file.path(blocker, "Databases")
@@ -160,7 +160,7 @@ test_that("stops with an error when the database cannot be opened", {
 })
 
 test_that("stops when the config has no database folder", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$forexengine$db_dir <- NULL
 
   expect_error(init_paper_trading_db(cfg))

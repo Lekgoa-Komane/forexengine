@@ -15,7 +15,7 @@
 #   The HTF bundle builder emits _sweep_type alongside the rest.
 # * market_context() reads buffer_pipette from
 #   config$analysis$signal_filter$buffer_pipette (NOT the nested
-#   trend_filter$signal_filter path). make_valid_config() stores it under
+#   trend_filter$signal_filter path). make_valid_engine_config() stores it under
 #   trend_filter$signal_filter, so ensure_signal_filter_path() bridges both.
 #   Without this, buffer == numeric(0) and the fifelse() computing sl_price
 #   raises "Length of 'yes' is 0".
@@ -42,7 +42,7 @@
 #   config$analysis$signal_filter$risk_pct
 #   config$analysis$signal_filter$min_risk_reward
 #
-# make_valid_config() in helper.R nests these under
+# make_valid_engine_config() in helper.R nests these under
 #   config$analysis$trend_filter$signal_filter
 #
 # Bridge both so any test works regardless of which path was populated.
@@ -508,7 +508,7 @@ build_fixture <- function() {
 # ============================================================================
 
 test_that("market_context() returns h1_data + exec_data with expected schema", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
   res <- market_context(
@@ -517,7 +517,7 @@ test_that("market_context() returns h1_data + exec_data with expected schema", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
 
   expect_type(res, "list")
@@ -596,7 +596,7 @@ test_that("market_context() returns h1_data + exec_data with expected schema", {
 })
 
 test_that("trend_context fires for aligned and non-aligned HTF bias", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
   res <- market_context(
@@ -605,7 +605,7 @@ test_that("trend_context fires for aligned and non-aligned HTF bias", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
 
   expect_s3_class(res$exec_data, "data.table")
@@ -615,7 +615,7 @@ test_that("trend_context fires for aligned and non-aligned HTF bias", {
 })
 
 test_that("pullback_context lives in exec_data and only holds valid labels", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
     weekly_mutate = fx$weekly_mutate,
@@ -623,7 +623,7 @@ test_that("pullback_context lives in exec_data and only holds valid labels", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
   # pullback_context is an exec_data column, not an h1_data column.
   expect_true("pullback_context" %in% names(res$exec_data))
@@ -634,7 +634,7 @@ test_that("pullback_context lives in exec_data and only holds valid labels", {
 })
 
 test_that("trade_context respects kill_zone and pullback alignment", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
     weekly_mutate = fx$weekly_mutate,
@@ -642,7 +642,7 @@ test_that("trade_context respects kill_zone and pullback alignment", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
   expect_s3_class(res$exec_data, "data.table")
   if (nrow(res$exec_data) > 0) {
@@ -654,7 +654,7 @@ test_that("trade_context respects kill_zone and pullback alignment", {
 })
 
 test_that("weekly + daily + h4 DOL columns populate without error", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
     weekly_mutate = fx$weekly_mutate,
@@ -662,7 +662,7 @@ test_that("weekly + daily + h4 DOL columns populate without error", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
   ed <- res$exec_data
   expect_true(all(
@@ -676,7 +676,7 @@ test_that("weekly + daily + h4 DOL columns populate without error", {
 })
 
 test_that("entry_price / sl_price populate for surviving candidates", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
     weekly_mutate = fx$weekly_mutate,
@@ -684,7 +684,7 @@ test_that("entry_price / sl_price populate for surviving candidates", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
   ed <- res$exec_data
   expect_s3_class(ed, "data.table")
@@ -700,7 +700,7 @@ test_that("entry_price / sl_price populate for surviving candidates", {
 })
 
 test_that("signal_score is 1..4 and confluence is a character", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
     weekly_mutate = fx$weekly_mutate,
@@ -708,7 +708,7 @@ test_that("signal_score is 1..4 and confluence is a character", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
   ed <- res$exec_data
   expect_s3_class(ed, "data.table")
@@ -720,7 +720,7 @@ test_that("signal_score is 1..4 and confluence is a character", {
 })
 
 test_that("audcad (no higher-TF zones) hits H1-only confluence fallback", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
   fx$h1_mutate$h1_data[ticker == "audcad", kill_zone := TRUE]
@@ -731,7 +731,7 @@ test_that("audcad (no higher-TF zones) hits H1-only confluence fallback", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
   aud <- res$exec_data[ticker == "audcad"]
   expect_s3_class(aud, "data.table")
@@ -742,7 +742,7 @@ test_that("audcad (no higher-TF zones) hits H1-only confluence fallback", {
 })
 
 test_that("validation rejects non-data.table input", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   bad <- fx
   bad$weekly_mutate$weekly_data <- as.data.frame(bad$weekly_mutate$weekly_data)
@@ -754,14 +754,14 @@ test_that("validation rejects non-data.table input", {
       h4_mutate = fx$h4_mutate,
       h1_mutate = fx$h1_mutate,
       reversal_watch = fx$reversal_watch,
-      config = cfg
+      engine_config = cfg
     ),
     "All inputs must be data.tables"
   )
 })
 
 test_that("validation rejects missing required prefixed columns", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   fx$weekly_mutate$weekly_data[, weekly_bos_type := NULL]
 
@@ -772,14 +772,14 @@ test_that("validation rejects missing required prefixed columns", {
       h4_mutate = fx$h4_mutate,
       h1_mutate = fx$h1_mutate,
       reversal_watch = fx$reversal_watch,
-      config = cfg
+      engine_config = cfg
     ),
     "Missing column"
   )
 })
 
 test_that("validation rejects missing sweep_type on any timeframe", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   fx$h4_mutate$h4_data[, h4_sweep_type := NULL]
 
@@ -790,14 +790,14 @@ test_that("validation rejects missing sweep_type on any timeframe", {
       h4_mutate = fx$h4_mutate,
       h1_mutate = fx$h1_mutate,
       reversal_watch = fx$reversal_watch,
-      config = cfg
+      engine_config = cfg
     ),
     "Missing column"
   )
 })
 
 test_that("buffer_pipette missing at BOTH config paths still succeeds (fallback)", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   # strip it from BOTH locations
   cfg$analysis$trend_filter$signal_filter$buffer_pipette <- NULL
   cfg$analysis$signal_filter <- NULL
@@ -816,7 +816,7 @@ test_that("buffer_pipette missing at BOTH config paths still succeeds (fallback)
         h4_mutate = fx$h4_mutate,
         h1_mutate = fx$h1_mutate,
         reversal_watch = fx$reversal_watch,
-        config = cfg
+        engine_config = cfg
       )
     )
   )
@@ -825,7 +825,7 @@ test_that("buffer_pipette missing at BOTH config paths still succeeds (fallback)
 })
 
 test_that("duplicate exec rows are removed (ticker + entry_dol)", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
     weekly_mutate = fx$weekly_mutate,
@@ -833,7 +833,7 @@ test_that("duplicate exec rows are removed (ticker + entry_dol)", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   )
   ed <- res$exec_data
   expect_s3_class(ed, "data.table")
@@ -860,7 +860,7 @@ strip_dol <- function(dt, ticker_to_strip, keep_labels_regex) {
 }
 
 test_that("weekly DOL else-branch fires when resistance_table is empty for eurusd", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
   fx$weekly_mutate$weekly_dol_table <- strip_dol(
@@ -875,7 +875,7 @@ test_that("weekly DOL else-branch fires when resistance_table is empty for eurus
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   ))
 
   expect_s3_class(res$exec_data, "data.table")
@@ -888,7 +888,7 @@ test_that("weekly DOL else-branch fires when resistance_table is empty for eurus
 })
 
 test_that("weekly DOL else-branch fires when support_table is empty for eurusd", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
   fx$weekly_mutate$weekly_dol_table <- strip_dol(
@@ -903,7 +903,7 @@ test_that("weekly DOL else-branch fires when support_table is empty for eurusd",
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   ))
 
   expect_s3_class(res$exec_data, "data.table")
@@ -916,7 +916,7 @@ test_that("weekly DOL else-branch fires when support_table is empty for eurusd",
 })
 
 test_that("daily DOL else-branch fires when resistance_table is empty for gbpjpy", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
   fx$daily_mutate$daily_dol_table <- strip_dol(
@@ -931,7 +931,7 @@ test_that("daily DOL else-branch fires when resistance_table is empty for gbpjpy
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   ))
 
   expect_s3_class(res$exec_data, "data.table")
@@ -944,7 +944,7 @@ test_that("daily DOL else-branch fires when resistance_table is empty for gbpjpy
 })
 
 test_that("daily DOL else-branch fires when support_table is empty for gbpjpy", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
   fx$daily_mutate$daily_dol_table <- strip_dol(
@@ -959,7 +959,7 @@ test_that("daily DOL else-branch fires when support_table is empty for gbpjpy", 
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   ))
 
   expect_s3_class(res$exec_data, "data.table")
@@ -972,7 +972,7 @@ test_that("daily DOL else-branch fires when support_table is empty for gbpjpy", 
 })
 
 test_that("daily DOT else-branch fires when both target tables are empty", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   fx$daily_mutate$daily_dol_table <- fx$daily_mutate$daily_dol_table[0]
 
@@ -982,7 +982,7 @@ test_that("daily DOT else-branch fires when both target tables are empty", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   ))
 
   expect_s3_class(res$exec_data, "data.table")
@@ -997,7 +997,7 @@ test_that("daily DOT else-branch fires when both target tables are empty", {
 })
 
 test_that("h4 DOT else-branch fires when h4 target table is empty", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   fx$h4_mutate$h4_dol_table <- fx$h4_mutate$h4_dol_table[0]
 
@@ -1007,7 +1007,7 @@ test_that("h4 DOT else-branch fires when h4 target table is empty", {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   ))
 
   expect_s3_class(res$exec_data, "data.table")
@@ -1043,7 +1043,7 @@ test_that("h4 DOT else-branch fires when h4 target table is empty", {
 # ---- 3921-3925: unlisting/setkeyv handler (REACHABLE) --------------------
 
 test_that("stage-1 handler fires when h1_data cannot be keyed", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   fx$h1_mutate$h1_data <- as.data.frame(fx$h1_mutate$h1_data)
   expect_error(
@@ -1053,7 +1053,7 @@ test_that("stage-1 handler fires when h1_data cannot be keyed", {
       h4_mutate = fx$h4_mutate,
       h1_mutate = fx$h1_mutate,
       reversal_watch = fx$reversal_watch,
-      config = cfg
+      engine_config = cfg
     )),
     regexp = "data.table|setkey|All inputs|Error"
   )
@@ -1069,7 +1069,7 @@ test_that("stage-1 handler fires when h1_data cannot be keyed", {
 # ---- 5098-5102: h1-data-selection handler (REACHABLE) --------------------
 
 test_that("stage-12 h1-selection handler fires when h1_trend_state is missing", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   fx$h1_mutate$h1_data[, h1_trend_state := NULL]
   expect_error(
@@ -1079,7 +1079,7 @@ test_that("stage-12 h1-selection handler fires when h1_trend_state is missing", 
       h4_mutate = fx$h4_mutate,
       h1_mutate = fx$h1_mutate,
       reversal_watch = fx$reversal_watch,
-      config = cfg
+      engine_config = cfg
     )),
     regexp = "h1|trend_state|column|required|not found|Error"
   )
@@ -1088,7 +1088,7 @@ test_that("stage-12 h1-selection handler fires when h1_trend_state is missing", 
 # ---- 5150-5154: tail handler (REACHABLE) ---------------------------------
 
 test_that("tail handler fires when h1_data loses pip_conv at output time", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   fx$h1_mutate$h1_data[, pip_conv := NULL]
   expect_error(
@@ -1098,7 +1098,7 @@ test_that("tail handler fires when h1_data loses pip_conv at output time", {
       h4_mutate = fx$h4_mutate,
       h1_mutate = fx$h1_mutate,
       reversal_watch = fx$reversal_watch,
-      config = cfg
+      engine_config = cfg
     )),
     regexp = "pip|column|required|not found|Error"
   )
@@ -1126,12 +1126,12 @@ run_market_context <- function(fx, cfg) {
     h4_mutate = fx$h4_mutate,
     h1_mutate = fx$h1_mutate,
     reversal_watch = fx$reversal_watch,
-    config = cfg
+    engine_config = cfg
   ))
 }
 
 test_that("weekly bearish rows get NA targets when gbpjpy has no support targets", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   base <- run_market_context(build_fixture(), cfg)$exec_data
   skip_if(
     nrow(base[ticker == "gbpjpy" & trade_context == "bear_candidate"]) == 0L,
@@ -1151,7 +1151,7 @@ test_that("weekly bearish rows get NA targets when gbpjpy has no support targets
 })
 
 test_that("with no H1 resistance targets, no bullish row carries an entry target", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   base <- run_market_context(build_fixture(), cfg)$exec_data
   skip_if(
     nrow(base[grepl("^bull", trade_context)]) == 0L,
@@ -1170,7 +1170,7 @@ test_that("with no H1 resistance targets, no bullish row carries an entry target
 })
 
 test_that("with no H1 support targets, no bearish row carries an entry target", {
-  cfg <- ensure_signal_filter_path(make_valid_config())
+  cfg <- ensure_signal_filter_path(make_valid_engine_config())
   base <- run_market_context(build_fixture(), cfg)$exec_data
   skip_if(
     nrow(base[grepl("^bear", trade_context)]) == 0L,

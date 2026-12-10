@@ -2,20 +2,38 @@
 
 # A small, valid engine config built in code. Tests change one thing at a time.
 make_valid_engine_config <- function() {
+  local_base <- tempfile("local_base")
+  forexengine_base <- tempfile("forexengine")
+  db_dir <- file.path(forexengine_base, "Databases")
+
+  dir.create(local_base, recursive = TRUE)
+  dir.create(forexdataset_base, recursive = TRUE)
+  dir.create(db_dir, recursive = TRUE)
+
   list(
-    known_events = list(
-      list(
-        name = "SNB removes EURCHF floor",
-        start = "2015-01-15 00:00:00",
-        end = "2015-01-17 00:00:00",
-        currencies = c("CHF"),
-        note = "Swiss crash"
+    paths = list(
+      local_base = local_base,
+      forexengine = list(
+        output_base = forexengine_base,
+        table_names = c("registry", "bos_choch", "reversal_watch"),
+        db_dir = db_dir
       ),
-      list(
-        name = "Gold crash",
-        start = "2013-04-12 00:00:00",
-        end = "2013-04-16 00:00:00",
-        tickers = c("xauusd", "xagusd")
+      frequency_folders = list(
+        h1 = "h1",
+        h4 = "h4",
+        daily = "daily",
+        weekly = "weekly",
+        monthly = "monthly",
+        quarterly = "quarterly"
+      )
+    ),
+    asset_classes = list(
+      names = c("Currency_Pairs", "Metals"),
+      Currency_Pairs = list(
+        tickers = c("audcad", "eurusd", "gbpjpy")
+      ),
+      Metals = list(
+        tickers = c("xagusd", "xauusd")
       )
     ),
     conversion = list(
@@ -126,6 +144,21 @@ make_valid_engine_config <- function() {
       parallel = list(enabled = TRUE, max_workers = 4L, chunk_size = 100L),
       cache = list(enabled = TRUE, directory = "cache", ttl_hours = 24L),
       retry = list(max_attempts = 3L, backoff_seconds = c(1L, 5L, 10L))
+    ),
+    known_events = list(
+      list(
+        name = "SNB removes EURCHF floor",
+        start = "2015-01-15 00:00:00",
+        end = "2015-01-17 00:00:00",
+        currencies = c("CHF"),
+        note = "Swiss crash"
+      ),
+      list(
+        name = "Gold crash",
+        start = "2013-04-12 00:00:00",
+        end = "2013-04-16 00:00:00",
+        tickers = c("xauusd", "xagusd")
+      )
     )
   )
 }

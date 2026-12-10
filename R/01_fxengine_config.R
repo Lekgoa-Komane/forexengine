@@ -123,12 +123,14 @@ load_engine_config <- function(
   # 1. Top-level sections
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   required_top_level <- c(
-    "known_events",
+    "paths",
+    "asset_classes",
     "conversion",
     "analysis",
     "paper_trading",
     "database",
-    "pipeline"
+    "pipeline",
+    "known_events"
   )
 
   missing_top_level <- setdiff(required_top_level, names(engine_config))
@@ -268,7 +270,9 @@ load_engine_config <- function(
     warning = function(w) FALSE
   )
   if (!regex_ok) {
-    .fail("conversion$pip_factor$regex_pattern is not a valid regular expression")
+    .fail(
+      "conversion$pip_factor$regex_pattern is not a valid regular expression"
+    )
   }
   for (k in c("value_for_match", "default_value")) {
     if (!(.is_num(pf[[k]]) && pf[[k]] > 0)) {

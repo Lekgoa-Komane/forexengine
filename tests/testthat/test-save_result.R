@@ -3,7 +3,7 @@
 # ---- Where the files go ----------------------------------------------------
 
 test_that("writes one parquet file per ticker in the table's folder", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   reg <- make_fake_registry()
 
   paths <- save_result(reg, "registry", cfg)
@@ -21,7 +21,7 @@ test_that("writes one parquet file per ticker in the table's folder", {
 })
 
 test_that("each table goes to its own folder", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   reg <- make_fake_registry()
 
   for (tbl in cfg$paths$forexengine$table_names) {
@@ -40,7 +40,7 @@ test_that("each table goes to its own folder", {
 })
 
 test_that("creates the folders that are missing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   base <- cfg$paths$forexengine$output_base
   expect_false(dir.exists(file.path(base, "weekly")))
 
@@ -50,7 +50,7 @@ test_that("creates the folders that are missing", {
 })
 
 test_that("the timeframe in the table decides the timeframe folder", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   save_result(make_fake_registry("daily"), "registry", cfg)
 
@@ -64,7 +64,7 @@ test_that("the timeframe in the table decides the timeframe folder", {
 })
 
 test_that("returns the written paths without printing them", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   res <- withVisible(save_result(make_fake_registry(), "registry", cfg))
 
@@ -76,7 +76,7 @@ test_that("returns the written paths without printing them", {
 # ---- What is inside the files ---------------------------------------------
 
 test_that("the data reads back unchanged, column by column", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   reg <- make_fake_registry()
   save_result(reg, "registry", cfg)
 
@@ -99,7 +99,7 @@ test_that("the data reads back unchanged, column by column", {
 })
 
 test_that("times stay UTC and NA stays NA", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   save_result(make_fake_registry(), "registry", cfg)
 
   path <- build_result_path(
@@ -118,7 +118,7 @@ test_that("times stay UTC and NA stays NA", {
 })
 
 test_that("the 'never happened' placeholder date is saved exactly as given", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   save_result(make_fake_registry(), "registry", cfg)
 
   path <- build_result_path(
@@ -137,7 +137,7 @@ test_that("the 'never happened' placeholder date is saved exactly as given", {
 })
 
 test_that("each file holds only its own ticker", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   save_result(make_fake_registry(), "registry", cfg)
 
   path <- build_result_path(
@@ -157,7 +157,7 @@ test_that("each file holds only its own ticker", {
 # ---- Saving again ----------------------------------------------------------
 
 test_that("saving twice replaces the files and does not add rows", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   reg <- make_fake_registry()
 
   save_result(reg, "registry", cfg)
@@ -176,7 +176,7 @@ test_that("saving twice replaces the files and does not add rows", {
 })
 
 test_that("a smaller table replaces the old rows of that ticker", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   reg <- make_fake_registry()
   save_result(reg, "registry", cfg)
 
@@ -193,7 +193,7 @@ test_that("a smaller table replaces the old rows of that ticker", {
 })
 
 test_that("tickers that are not in the table are left alone", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   reg <- make_fake_registry()
   save_result(reg, "registry", cfg)
 
@@ -211,7 +211,7 @@ test_that("tickers that are not in the table are left alone", {
 })
 
 test_that("no temporary files are left behind", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   save_result(make_fake_registry(), "registry", cfg)
 
@@ -221,7 +221,7 @@ test_that("no temporary files are left behind", {
 # ---- Input checks (nothing may be written) --------------------------------
 
 test_that("stops when `dt` is not a data.table", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   expect_error(
     save_result(as.data.frame(make_fake_registry()), "registry", cfg),
@@ -232,7 +232,7 @@ test_that("stops when `dt` is not a data.table", {
 })
 
 test_that("stops when `dt` is empty", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   expect_error(
     save_result(make_fake_registry()[0L], "registry", cfg),
@@ -243,7 +243,7 @@ test_that("stops when `dt` is empty", {
 })
 
 test_that("stops when a needed column is missing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   for (col in c("ticker", "asset_class", "timeframe")) {
     x <- data.table::copy(make_fake_registry())
@@ -259,7 +259,7 @@ test_that("stops when a needed column is missing", {
 })
 
 test_that("stops when `timeframe` contains NA", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   x <- data.table::copy(make_fake_registry())
   x[1L, timeframe := NA_character_]
 
@@ -272,7 +272,7 @@ test_that("stops when `timeframe` contains NA", {
 })
 
 test_that("stops when the table holds more than one timeframe", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   x <- data.table::copy(make_fake_registry())
   x[1L, timeframe := "daily"]
 
@@ -285,7 +285,7 @@ test_that("stops when the table holds more than one timeframe", {
 })
 
 test_that("stops when the table name is not allowed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   expect_error(
     save_result(make_fake_registry(), "signal_log", cfg),
@@ -296,11 +296,11 @@ test_that("stops when the table name is not allowed", {
 })
 
 test_that("stops when the timeframe is not in the config", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   expect_error(
     save_result(make_fake_registry("yearly"), "registry", cfg),
-    "Config has no `paths$frequency_folders` entry for 'yearly'.",
+    "engine_config has no `paths$frequency_folders` entry for 'yearly'.",
     fixed = TRUE
   )
   expect_length(engine_files(cfg), 0L)
@@ -309,7 +309,7 @@ test_that("stops when the timeframe is not in the config", {
 # ---- Failures while writing -------------------------------------------------
 
 test_that("a failed write is re-thrown and leaves no half-written file", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   # Fake a disk that fills up half way: the temp file is started, then it fails
   testthat::local_mocked_bindings(
@@ -329,7 +329,7 @@ test_that("a failed write is re-thrown and leaves no half-written file", {
 })
 
 test_that("a failed rename is reported and the temp file is removed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   # A FOLDER sits where the file should go, so the rename cannot work
   # (on Linux a file cannot be renamed onto a folder)

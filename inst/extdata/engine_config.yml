@@ -17,9 +17,6 @@
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
 paths:
-  # Local storage base directories (use absolute paths for reliability)
-  local_base: "/run/media/lekgoa/Book 3/Trading/Ascii"
-
   # Forexengine output data path & SQLite database path
   forexengine:
     output_base: "/run/media/lekgoa/Book 3/Trading/Datasets/forexengine"

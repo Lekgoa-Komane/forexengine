@@ -3,7 +3,7 @@
 # ---- Writing the rows --------------------------------------------------------
 
 test_that("writes every backtest row and returns the total without printing it", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   res <- withVisible(sync_journal_from_bt(con, make_fake_bt()))
@@ -15,7 +15,7 @@ test_that("writes every backtest row and returns the total without printing it",
 })
 
 test_that("accepts a plain data.frame as well as a data.table", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   res <- sync_journal_from_bt(con, as.data.frame(make_fake_bt()))
@@ -25,7 +25,7 @@ test_that("accepts a plain data.frame as well as a data.table", {
 })
 
 test_that("the backtest table you pass in is not changed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   before <- data.table::copy(bt)
@@ -38,7 +38,7 @@ test_that("the backtest table you pass in is not changed", {
 })
 
 test_that("extra backtest columns are ignored", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   bt[, junk_col := "x"]
@@ -50,7 +50,7 @@ test_that("extra backtest columns are ignored", {
 })
 
 test_that("a signal_id that is a number is saved as text", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   bt[, signal_id := 1:5]
@@ -63,7 +63,7 @@ test_that("a signal_id that is a number is saved as text", {
 # ---- Column names and times -------------------------------------------------
 
 test_that("backtest columns are renamed to the journal's names", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -78,7 +78,7 @@ test_that("backtest columns are renamed to the journal's names", {
 })
 
 test_that("times given in another time zone are saved as UTC text", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()[1]
   # 10:00 in Johannesburg is 08:00 UTC
@@ -95,7 +95,7 @@ test_that("times given in another time zone are saved as UTC text", {
 })
 
 test_that("times that already arrive as text are kept as they are", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()[1]
   bt[, signal_datetime := "2026-09-01 08:00:00"]
@@ -108,7 +108,7 @@ test_that("times that already arrive as text are kept as they are", {
 # ---- Status from the outcome ------------------------------------------------
 
 test_that("status is worked out from the outcome", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -121,7 +121,7 @@ test_that("status is worked out from the outcome", {
 })
 
 test_that("a breakeven trade is closed, and its outcome stays breakeven", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -132,7 +132,7 @@ test_that("a breakeven trade is closed, and its outcome stays breakeven", {
 })
 
 test_that("the journal never uses the status 'breakeven'", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -143,7 +143,7 @@ test_that("the journal never uses the status 'breakeven'", {
 # ---- Cleaning rows by outcome ------------------------------------------------
 
 test_that("a signal that was never filled loses its exit and result fields", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -168,7 +168,7 @@ test_that("a signal that was never filled loses its exit and result fields", {
 })
 
 test_that("a trade that is still open keeps its opening time but loses its result", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -189,7 +189,7 @@ test_that("a trade that is still open keeps its opening time but loses its resul
 })
 
 test_that("closed trades keep their results", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -210,7 +210,7 @@ test_that("closed trades keep their results", {
 # ---- Columns the backtest does not have -------------------------------------
 
 test_that("review fields start empty and the lot size starts at 1", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -231,7 +231,7 @@ test_that("review fields start empty and the lot size starts at 1", {
 })
 
 test_that("created_at and updated_at are filled with the time of the sync", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -244,7 +244,7 @@ test_that("created_at and updated_at are filled with the time of the sync", {
 })
 
 test_that("the timeframe from the backtest is kept", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   bt[2, timeframe := "h4"]
@@ -255,7 +255,7 @@ test_that("the timeframe from the backtest is kept", {
 })
 
 test_that("with no timeframe column the timeframe is h1", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   bt[, timeframe := NULL]

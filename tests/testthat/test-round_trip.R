@@ -3,7 +3,7 @@
 # ---- Backtest -> journal -> reader ------------------------------------------
 
 test_that("a backtest goes into the journal and comes back out the same", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
 
@@ -23,7 +23,7 @@ test_that("a backtest goes into the journal and comes back out the same", {
 })
 
 test_that("the results of closed trades come back unchanged, times included", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
 
@@ -39,7 +39,7 @@ test_that("the results of closed trades come back unchanged, times included", {
 })
 
 test_that("trades that never filled or are still open carry no result", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -53,7 +53,7 @@ test_that("trades that never filled or are still open carry no result", {
 # ---- The dashboard's numbers -------------------------------------------------
 
 test_that("wins, losses, breakevens and total R come out right", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   sync_journal_from_bt(con, make_fake_bt())
 
@@ -68,7 +68,7 @@ test_that("wins, losses, breakevens and total R come out right", {
 })
 
 test_that("the trade count leaves out open trades and never-filled signals", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   sync_journal_from_bt(con, make_fake_bt())
 
@@ -82,7 +82,7 @@ test_that("the trade count leaves out open trades and never-filled signals", {
 # ---- Notes through the whole loop -------------------------------------------
 
 test_that("a review written by update_journal_review survives a sync and is read back", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   sync_journal_from_bt(con, bt)
@@ -105,7 +105,7 @@ test_that("a review written by update_journal_review survives a sync and is read
 # ---- Journal and paper trades -----------------------------------------------
 
 test_that("a paper trade stays linked to its journal trade through a sync", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   journal <- open_journal(cfg)
   paper <- open_paper(cfg)
   sync_journal_from_bt(journal, make_fake_bt())
@@ -133,7 +133,7 @@ test_that("a paper trade stays linked to its journal trade through a sync", {
 })
 
 test_that("a paper trade keeps the numbers you saw, even if the engine changes them", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   journal <- open_journal(cfg)
   paper <- open_paper(cfg)
   sync_journal_from_bt(journal, make_fake_bt())
@@ -162,12 +162,12 @@ test_that("a paper trade keeps the numbers you saw, even if the engine changes t
 # ---- Parquet results and the journal ----------------------------------------
 
 test_that("the parquet results and the journal share the same key columns", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   sync_journal_from_bt(con, make_fake_bt())
   save_result(make_fake_registry("h1"), "registry", cfg)
 
-  zones <- get_result("registry", "h1", ticker = "eurusd", config = cfg)
+  zones <- get_result("registry", "h1", ticker = "eurusd", engine_config = cfg)
   trades <- get_journal_trades(con, ticker = "eurusd")
 
   keys <- c("ticker", "asset_class", "timeframe")
@@ -180,12 +180,12 @@ test_that("the parquet results and the journal share the same key columns", {
 })
 
 test_that("a trade can be joined to the zones of its ticker and timeframe", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   sync_journal_from_bt(con, make_fake_bt())
   save_result(make_fake_registry("h1"), "registry", cfg)
 
-  zones <- get_result("registry", "h1", ticker = "eurusd", config = cfg)
+  zones <- get_result("registry", "h1", ticker = "eurusd", engine_config = cfg)
   trades <- get_journal_trades(con, ticker = "eurusd")
 
   joined <- merge(

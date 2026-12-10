@@ -80,7 +80,7 @@ ids <- function(x) x$signal_id
 # ---- Empty and full ---------------------------------------------------------
 
 test_that("an empty journal gives an empty table that keeps its columns", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   x <- get_journal_trades(con)
@@ -92,7 +92,7 @@ test_that("an empty journal gives an empty table that keeps its columns", {
 })
 
 test_that("returns every row and every column of the table", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con)
@@ -102,7 +102,7 @@ test_that("returns every row and every column of the table", {
 })
 
 test_that("sorts by the time the signal appeared", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con)
@@ -111,7 +111,7 @@ test_that("sorts by the time the signal appeared", {
 })
 
 test_that("reading does not change the database", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   get_journal_trades(con, status = "closed")
@@ -123,7 +123,7 @@ test_that("reading does not change the database", {
 # ---- Timestamps -------------------------------------------------------------
 
 test_that("the text timestamps come back as real UTC date-times", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con)
@@ -145,7 +145,7 @@ test_that("the text timestamps come back as real UTC date-times", {
 })
 
 test_that("a missing time stays NA", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con)
@@ -159,7 +159,7 @@ test_that("a missing time stays NA", {
 # ---- Filters (each alone) ---------------------------------------------------
 
 test_that("filters by ticker", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_equal(
@@ -173,7 +173,7 @@ test_that("filters by ticker", {
 })
 
 test_that("filters by asset class", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_equal(
@@ -183,7 +183,7 @@ test_that("filters by asset class", {
 })
 
 test_that("filters by timeframe", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_equal(ids(get_journal_trades(con, timeframe = "h4")), "sig-5")
@@ -191,7 +191,7 @@ test_that("filters by timeframe", {
 })
 
 test_that("filters by status", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_equal(nrow(get_journal_trades(con, status = "closed")), 3L)
@@ -204,7 +204,7 @@ test_that("filters by status", {
 })
 
 test_that("filters work together", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con, ticker = "xauusd", status = "open")
@@ -213,7 +213,7 @@ test_that("filters work together", {
 })
 
 test_that("a filter that matches nothing gives an empty table with columns", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con, ticker = "eurusd", status = "open")
@@ -223,7 +223,7 @@ test_that("a filter that matches nothing gives an empty table with columns", {
 })
 
 test_that("a ticker written like an attack is treated as a plain name", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con, ticker = "x'; DROP TABLE trades; --")
@@ -236,7 +236,7 @@ test_that("a ticker written like an attack is treated as a plain name", {
 # ---- Date limits ------------------------------------------------------------
 
 test_that("`from` includes its own moment", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   # sig-2 appeared at exactly 2026-09-10 12:00:00
@@ -248,7 +248,7 @@ test_that("`from` includes its own moment", {
 })
 
 test_that("a plain date for `from` means the start of that day", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con, from = "2026-09-10")
@@ -257,7 +257,7 @@ test_that("a plain date for `from` means the start of that day", {
 })
 
 test_that("a plain date for `to` includes the whole of that day", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   # sig-6 appeared at 23:30 on 2026-10-31
@@ -269,7 +269,7 @@ test_that("a plain date for `to` includes the whole of that day", {
 })
 
 test_that("a date-time for `to` is used exactly, and includes its own moment", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   midnight <- get_journal_trades(con, to = "2026-10-31 00:00:00")
@@ -280,7 +280,7 @@ test_that("a date-time for `to` is used exactly, and includes its own moment", {
 })
 
 test_that("a POSIXct limit is used as the exact moment", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(
@@ -292,7 +292,7 @@ test_that("a POSIXct limit is used as the exact moment", {
 })
 
 test_that("`from` and `to` work together", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(con, from = "2026-09-10", to = "2026-09-15")
@@ -301,7 +301,7 @@ test_that("`from` and `to` work together", {
 })
 
 test_that("date_by = 'closed' uses the closing time and drops trades not closed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   after <- get_journal_trades(con, from = "2026-10-01", date_by = "closed")
@@ -313,7 +313,7 @@ test_that("date_by = 'closed' uses the closing time and drops trades not closed"
 })
 
 test_that("date limits can be mixed with other filters", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   x <- get_journal_trades(
@@ -329,7 +329,7 @@ test_that("date limits can be mixed with other filters", {
 # ---- Argument and connection checks ----------------------------------------
 
 test_that("stops when `from` is later than `to`", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_error(
@@ -340,7 +340,7 @@ test_that("stops when `from` is later than `to`", {
 })
 
 test_that("stops when a date limit cannot be read", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_error(
@@ -361,7 +361,7 @@ test_that("stops when a date limit cannot be read", {
 })
 
 test_that("stops when `status` has a value the table does not allow", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_error(
@@ -372,7 +372,7 @@ test_that("stops when `status` has a value the table does not allow", {
 })
 
 test_that("stops when `ticker`, `asset_class`, `timeframe` or `status` is not text", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_error(
@@ -398,7 +398,7 @@ test_that("stops when `ticker`, `asset_class`, `timeframe` or `status` is not te
 })
 
 test_that("stops when `date_by` is not one of the two choices", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg, make_fake_trades())
 
   expect_error(
@@ -409,7 +409,7 @@ test_that("stops when `date_by` is not one of the two choices", {
 })
 
 test_that("stops when the connection is closed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   DBI::dbDisconnect(con)
 

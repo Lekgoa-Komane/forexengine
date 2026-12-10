@@ -25,7 +25,7 @@ full_close <- function() {
 # ---- What it changes ---------------------------------------------------------
 
 test_that("saves the exit fields and sets the status to closed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
 
   update_paper_trade_close(con, 1, full_close())
@@ -44,7 +44,7 @@ test_that("saves the exit fields and sets the status to closed", {
 })
 
 test_that("only the trade with that id is changed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
 
   update_paper_trade_close(con, 1, full_close())
@@ -56,7 +56,7 @@ test_that("only the trade with that id is changed", {
 })
 
 test_that("fields that are not given are left as they were", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$notes <- "written when I opened it"
@@ -71,7 +71,7 @@ test_that("fields that are not given are left as they were", {
 })
 
 test_that("the trade's own data is not touched", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
   before <- read_paper(con)
   info <- full_close()
@@ -84,7 +84,7 @@ test_that("the trade's own data is not touched", {
 })
 
 test_that("updated_at moves for that trade only", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
   DBI::dbExecute(
     con,
@@ -103,7 +103,7 @@ test_that("updated_at moves for that trade only", {
 })
 
 test_that("returns TRUE without printing it", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
 
   res <- withVisible(update_paper_trade_close(con, 1, list(outcome = "win")))
@@ -113,7 +113,7 @@ test_that("returns TRUE without printing it", {
 })
 
 test_that("the id can be a whole number, an integer or text", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
 
   update_paper_trade_close(con, 1, list(notes = "numeric"))
@@ -125,7 +125,7 @@ test_that("the id can be a whole number, an integer or text", {
 })
 
 test_that("a trade shows up as closed in get_paper_trades", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
 
   update_paper_trade_close(con, 1, list(outcome = "win", pnl_r = 2))
@@ -138,7 +138,7 @@ test_that("a trade shows up as closed in get_paper_trades", {
 # ---- What it refuses ---------------------------------------------------------
 
 test_that("stops when no paper trade has that id, and changes nothing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
   before <- read_paper(con)
 
@@ -151,7 +151,7 @@ test_that("stops when no paper trade has that id, and changes nothing", {
 })
 
 test_that("stops when id is not one whole number", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
   msg <- "`id` must be one whole number."
   info <- list(outcome = "win")
@@ -164,7 +164,7 @@ test_that("stops when id is not one whole number", {
 })
 
 test_that("stops when close_info is empty or has no field names", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
 
   expect_error(
@@ -185,7 +185,7 @@ test_that("stops when close_info is empty or has no field names", {
 })
 
 test_that("stops on a field that cannot be changed here, and changes nothing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
   before <- read_paper(con)
 
@@ -203,7 +203,7 @@ test_that("stops on a field that cannot be changed here, and changes nothing", {
 })
 
 test_that("an outcome or rating the table does not allow is refused", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
 
   expect_error(
@@ -220,7 +220,7 @@ test_that("an outcome or rating the table does not allow is refused", {
 })
 
 test_that("stops when the connection is closed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- paper_with_two(cfg)
   DBI::dbDisconnect(con)
 

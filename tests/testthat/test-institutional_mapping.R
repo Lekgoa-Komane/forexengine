@@ -88,6 +88,25 @@ make_flat_input <- function(time_frame = "h1", n_bars = 60L) {
   )
 }
 
+# The real function needs a rolling window and a minimum number of bars.
+# These toy series are short, so use a window longer than any test and a
+# minimum of one bar. That gives a plain quantile of the bars seen so far.
+run_machine <- function(
+  bars,
+  choch_quant = 0.5,
+  vol_window = 20L,
+  vol_min_obs = 1L,
+  dbg_bars = NULL
+) {
+  compute_dynamic_bos_choch(
+    bars,
+    choch_quant = choch_quant,
+    vol_window = vol_window,
+    vol_min_obs = vol_min_obs,
+    dbg_bars = dbg_bars
+  )
+}
+
 run_mapping <- function(dt, config) institutional_mapping(dt, config)
 
 # ============================================================================
@@ -556,17 +575,23 @@ test_that("handles custom signal_filter quantiles (FVG band)", {
   )
 })
 
-test_that("flat-price input does not crash (known hardening gap)", {
+# test_that("flat-price input does not crash (known hardening gap)", {
+#   config <- make_valid_config()
+#   flat <- make_flat_input(time_frame = "h1", n_bars = 60L)
+##   # institutional_mapping() currently crashes on all-flat data inside
+#   # the swing dedup step (`min(swing_price)` on all-NA). If you harden
+#   # that step, remove the expect_error and switch to expect_silent.
+#   expect_error(
+#     suppressWarnings(run_mapping(flat, config)),
+#     regexp = "no non-missing arguments|must be length 1|length 0"
+#   )
+# })
+
+test_that("flat-price input does not crash", {
   config <- make_valid_config()
   flat <- make_flat_input(time_frame = "h1", n_bars = 60L)
 
-  # institutional_mapping() currently crashes on all-flat data inside
-  # the swing dedup step (`min(swing_price)` on all-NA). If you harden
-  # that step, remove the expect_error and switch to expect_silent.
-  expect_error(
-    suppressWarnings(run_mapping(flat, config)),
-    regexp = "no non-missing arguments|must be length 1|length 0"
-  )
+  expect_no_error(suppressWarnings(run_mapping(flat, config)))
 })
 
 # ============================================================================
@@ -846,7 +871,7 @@ test_that("compute_dynamic_bos_choch emits range breakout labels", {
     volatility = rep(0.1, n) # 31
   )
 
-  out <- compute_dynamic_bos_choch(dt, choch_quant = 0.1)
+  out <- run_machine(dt, choch_quant = 0.1)
 
   expect_true(any(out$bos_type %in% c("bull_range_bos", "bear_range_bos")))
 })
@@ -864,7 +889,7 @@ test_that("compute_dynamic_bos_choch logs diagnostic output when dbg_bars set", 
   )
 
   expect_output(
-    compute_dynamic_bos_choch(dt, choch_quant = 0.618, dbg_bars = c(5L, 10L)),
+    run_machine(dt, choch_quant = 0.618, dbg_bars = c(5L, 10L)),
     "bar"
   )
 })
@@ -880,7 +905,7 @@ test_that("range mode seeds range_hi/lo then fires bull_range_bos", {
     bias = c(rep(NA_character_, 3), rep("range", 4), rep("range", 13)),
     volatility = rep(0.1, n)
   )
-  out <- compute_dynamic_bos_choch(dt, choch_quant = 0.1)
+  out <- run_machine(dt, choch_quant = 0.1)
   expect_true("bull_range_bos" %in% out$bos_type)
   expect_equal(
     out$choch_level[which(out$bos_type == "bull_range_bos")][1],
@@ -899,7 +924,7 @@ test_that("range mode fires bear_range_bos on downside breakout", {
     bias = c(rep(NA_character_, 3), rep("range", 17)),
     volatility = rep(0.1, n)
   )
-  out <- compute_dynamic_bos_choch(dt, choch_quant = 0.1)
+  out <- run_machine(dt, choch_quant = 0.1)
   expect_true("bear_range_bos" %in% out$bos_type)
 })
 
@@ -914,7 +939,7 @@ test_that("choch_level default: range mode picks range_hi then range_lo", {
     bias = rep("range", n),
     volatility = rep(0.1, n)
   )
-  out <- compute_dynamic_bos_choch(dt, choch_quant = 0.9)
+  out <- run_machine(dt, choch_quant = 0.9)
   # On a quiet bar in range mode, choch_level should equal range_hi
   expect_equal(out$choch_level[5], 1.2010)
 })
@@ -930,7 +955,7 @@ test_that("choch_level default: bullish trend uses active_dn", {
     bias = rep("bullish", n),
     volatility = rep(0.1, n)
   )
-  out <- compute_dynamic_bos_choch(dt, choch_quant = 0.9)
+  out <- run_machine(dt, choch_quant = 0.9)
   expect_equal(out$choch_level[5], 1.1890) # active_dn
 })
 
@@ -945,7 +970,7 @@ test_that("choch_level default: bearish trend uses active_up", {
     bias = rep("bearish", n),
     volatility = rep(0.1, n)
   )
-  out <- compute_dynamic_bos_choch(dt, choch_quant = 0.9)
+  out <- run_machine(dt, choch_quant = 0.9)
   # bar 5 is quiet; mode == "trend", trend_state == "bearish"
   # -> default choch_level = active_up (the last confirmed swing high)
   expect_equal(out$choch_level[5], 1.2010)
@@ -962,7 +987,7 @@ test_that("choch_level default: range mode falls back to range_lo when range_hi 
     bias = rep("range", n),
     volatility = rep(0.1, n)
   )
-  out <- compute_dynamic_bos_choch(dt, choch_quant = 0.9)
+  out <- run_machine(dt, choch_quant = 0.9)
   # range_hi is NA (no swing_high seen), so the range branch must fall to range_lo
   expect_equal(out$choch_level[5], 1.1890)
 })
@@ -970,3 +995,20 @@ test_that("choch_level default: range mode falls back to range_lo when range_hi 
 # ==============================================================================
 # INSTITUTIONAL_MAPPING ERROR-HANDLER COVERAGE
 # ==============================================================================
+test_that("TEMP: a series with no swings at all", {
+  config <- make_valid_config()
+  px <- 1.2 + (seq_len(60) - 1) * 1e-4
+  rising <- make_flat_input(time_frame = "h1", n_bars = 60L)
+  rising[, `:=`(open = px, high = px, low = px, close = px)]
+  res <- try(suppressWarnings(run_mapping(rising, config)), silent = TRUE)
+  cat(
+    "\nRESULT:",
+    if (inherits(res, "try-error")) {
+      conditionMessage(attr(res, "condition"))
+    } else {
+      "no error"
+    },
+    "\n"
+  )
+  succeed()
+})

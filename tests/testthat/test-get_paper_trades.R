@@ -29,7 +29,7 @@ make_paper_trade <- function(signal_id, signal_datetime, ticker = "eurusd") {
 # ---- No trades yet ----------------------------------------------------------
 
 test_that("no trades gives an empty table that keeps its columns", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
 
   x <- get_paper_trades(con)
@@ -52,7 +52,7 @@ test_that("a database with no table yet also gives an empty table, not an error"
 })
 
 test_that("an empty result still works in the dashboard's calculations", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
 
   x <- get_paper_trades(con)
@@ -65,7 +65,7 @@ test_that("an empty result still works in the dashboard's calculations", {
 # ---- With trades ------------------------------------------------------------
 
 test_that("returns the saved trades, sorted by the time of the signal", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   insert_paper_trade(con, make_paper_trade("p-3", "2026-10-15 08:00:00"))
   insert_paper_trade(con, make_paper_trade("p-1", "2026-09-01 08:00:00"))
@@ -78,7 +78,7 @@ test_that("returns the saved trades, sorted by the time of the signal", {
 })
 
 test_that("returns every column of the table", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   insert_paper_trade(con, make_paper_trade("p-1", "2026-09-01 08:00:00"))
 
@@ -90,7 +90,7 @@ test_that("returns every column of the table", {
 })
 
 test_that("reading does not change anything and can be repeated", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   insert_paper_trade(con, make_paper_trade("p-1", "2026-09-01 08:00:00"))
 
@@ -105,7 +105,7 @@ test_that("reading does not change anything and can be repeated", {
 })
 
 test_that("shows a trade after it has been closed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   insert_paper_trade(con, make_paper_trade("p-1", "2026-09-01 08:00:00"))
   id <- DBI::dbGetQuery(con, "SELECT id FROM paper_trades")$id
@@ -121,7 +121,7 @@ test_that("shows a trade after it has been closed", {
 # ---- A real problem must still stop ----------------------------------------
 
 test_that("a closed connection stops with an error instead of looking empty", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   DBI::dbDisconnect(con)
 
@@ -140,7 +140,7 @@ test_that("a table in the wrong shape stops with an error", {
 })
 
 test_that("a failing query is reported as an error, not as an empty table", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
 
   testthat::local_mocked_bindings(

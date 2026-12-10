@@ -1,7 +1,7 @@
 # tests/testthat/test-build_result_path.R
 
 test_that("builds base/folder/asset_class/table/ticker.parquet with no suffix", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   path <- build_result_path(
     cfg,
@@ -24,7 +24,7 @@ test_that("builds base/folder/asset_class/table/ticker.parquet with no suffix", 
 })
 
 test_that("the table name picks the table folder", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   for (tbl in cfg$paths$forexengine$table_names) {
     path <- build_result_path(cfg, tbl, "daily", "Metals", "xauusd")
@@ -34,7 +34,7 @@ test_that("the table name picks the table folder", {
 })
 
 test_that("the folder name comes from the config, not from the timeframe key", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$frequency_folders$h1 <- "hourly_results"
 
   path <- build_result_path(cfg, "registry", "h1", "Currency_Pairs", "eurusd")
@@ -44,7 +44,7 @@ test_that("the folder name comes from the config, not from the timeframe key", {
 })
 
 test_that("gives one path per ticker when given vectors", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   paths <- build_result_path(
     cfg,
@@ -63,7 +63,7 @@ test_that("gives one path per ticker when given vectors", {
 })
 
 test_that("only builds the path: no folder or file is created", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   path <- build_result_path(
     cfg,
@@ -78,7 +78,7 @@ test_that("only builds the path: no folder or file is created", {
 })
 
 test_that("ignores the old paths$output_base key", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$output_base <- "/old/place"
 
   path <- build_result_path(
@@ -93,7 +93,7 @@ test_that("ignores the old paths$output_base key", {
 })
 
 test_that("stops when `table` is not exactly one value", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   msg <- "`table` must be exactly one value"
 
   expect_error(
@@ -120,7 +120,7 @@ test_that("stops when `table` is not exactly one value", {
 })
 
 test_that("stops when `timeframe` is not exactly one value", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   msg <- "`timeframe` must be exactly one value"
 
   expect_error(
@@ -153,7 +153,7 @@ test_that("stops when `timeframe` is not exactly one value", {
 })
 
 test_that("stops when asset_class or ticker contains NA", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   msg <- "`asset_class` and `ticker` must not contain NA"
 
   expect_error(
@@ -175,7 +175,7 @@ test_that("stops when asset_class or ticker contains NA", {
 })
 
 test_that("stops when the table is not one of the config's table names", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   # signal_log is on purpose not allowed: it lives in SQLite, not parquet
   expect_error(
@@ -186,7 +186,7 @@ test_that("stops when the table is not one of the config's table names", {
 })
 
 test_that("stops when the forexengine config keys are missing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$forexengine$output_base <- NULL
   expect_error(
     build_result_path(cfg, "registry", "weekly", "Currency_Pairs", "audcad"),
@@ -194,7 +194,7 @@ test_that("stops when the forexengine config keys are missing", {
     fixed = TRUE
   )
 
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$forexengine$table_names <- NULL
   expect_error(
     build_result_path(cfg, "registry", "weekly", "Currency_Pairs", "audcad"),
@@ -202,7 +202,7 @@ test_that("stops when the forexengine config keys are missing", {
     fixed = TRUE
   )
 
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$forexengine <- NULL
   expect_error(
     build_result_path(cfg, "registry", "weekly", "Currency_Pairs", "audcad"),
@@ -212,7 +212,7 @@ test_that("stops when the forexengine config keys are missing", {
 })
 
 test_that("stops when the timeframe has no folder in the config", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   expect_error(
     build_result_path(cfg, "registry", "yearly", "Currency_Pairs", "audcad"),

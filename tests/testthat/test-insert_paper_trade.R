@@ -3,7 +3,7 @@
 count_paper <- function(con) nrow(read_paper(con))
 
 test_that("saves a trade with only the required fields, and defaults the rest", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$status <- NULL
@@ -19,7 +19,7 @@ test_that("saves a trade with only the required fields, and defaults the rest", 
 })
 
 test_that("saves every field it is given", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- c(
     make_paper_trade("p-1", "2026-09-01 08:00:00"),
@@ -48,7 +48,7 @@ test_that("saves every field it is given", {
 })
 
 test_that("a skipped signal can be saved with its reason", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$status <- "skipped"
@@ -62,7 +62,7 @@ test_that("a skipped signal can be saved with its reason", {
 })
 
 test_that("accepts a one-row data.table or data.frame as well as a list", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
 
   insert_paper_trade(
@@ -78,7 +78,7 @@ test_that("accepts a one-row data.table or data.frame as well as a list", {
 })
 
 test_that("returns TRUE without printing it", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
 
   res <- withVisible(
@@ -90,7 +90,7 @@ test_that("returns TRUE without printing it", {
 })
 
 test_that("quotes and SQL words in a note are saved as plain text", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   nasty <- "it's a \"test\"; DROP TABLE paper_trades; --"
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
@@ -105,7 +105,7 @@ test_that("quotes and SQL words in a note are saved as plain text", {
 # ---- What it refuses ---------------------------------------------------------
 
 test_that("names the required columns that are missing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$ticker <- NULL
@@ -120,7 +120,7 @@ test_that("names the required columns that are missing", {
 })
 
 test_that("a trade without a signal_id is refused", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$signal_id <- NULL
@@ -130,7 +130,7 @@ test_that("a trade without a signal_id is refused", {
 })
 
 test_that("a repeated signal_id is refused and the first trade stays", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   insert_paper_trade(con, make_paper_trade("p-1", "2026-09-01 08:00:00"))
 
@@ -143,7 +143,7 @@ test_that("a repeated signal_id is refused and the first trade stays", {
 })
 
 test_that("a direction other than long or short is refused", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$direction <- "bullish"
@@ -153,7 +153,7 @@ test_that("a direction other than long or short is refused", {
 })
 
 test_that("a status that is not allowed is refused", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$status <- "weird"
@@ -162,7 +162,7 @@ test_that("a status that is not allowed is refused", {
 })
 
 test_that("risk_pct must be from 1 to 2", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
 
   with_risk <- function(id, risk) {
@@ -179,7 +179,7 @@ test_that("risk_pct must be from 1 to 2", {
 })
 
 test_that("an emotion rating outside 1 to 5 is refused", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$emotion_rating <- 6L
@@ -188,7 +188,7 @@ test_that("an emotion rating outside 1 to 5 is refused", {
 })
 
 test_that("a missing entry price is refused", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$entry_price <- NA_real_
@@ -198,7 +198,7 @@ test_that("a missing entry price is refused", {
 })
 
 test_that("a field that is not in the table is refused", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   trade <- make_paper_trade("p-1", "2026-09-01 08:00:00")
   trade$colour <- "red"
@@ -208,7 +208,7 @@ test_that("a field that is not in the table is refused", {
 })
 
 test_that("stops when the connection is closed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_paper(cfg)
   DBI::dbDisconnect(con)
 

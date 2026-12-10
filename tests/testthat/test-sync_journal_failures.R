@@ -20,7 +20,7 @@ temp_table_left <- function(con) {
 # ---- Before anything is touched ---------------------------------------------
 
 test_that("stops when the connection is closed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   DBI::dbDisconnect(con)
 
@@ -32,7 +32,7 @@ test_that("stops when the connection is closed", {
 })
 
 test_that("names the columns that are missing, and changes nothing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_note(cfg)
   before <- read_trades(con)
   bad <- make_fake_bt()
@@ -48,7 +48,7 @@ test_that("names the columns that are missing, and changes nothing", {
 })
 
 test_that("a backtest without signal_id or outcome stops, and changes nothing", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_note(cfg)
   before <- read_trades(con)
 
@@ -64,7 +64,7 @@ test_that("a backtest without signal_id or outcome stops, and changes nothing", 
 # ---- Failures in the middle: everything is rolled back ----------------------
 
 test_that("a repeated signal_id stops the sync and rolls everything back", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_note(cfg)
   before <- read_trades(con)
   dup <- make_fake_bt()
@@ -80,7 +80,7 @@ test_that("a repeated signal_id stops the sync and rolls everything back", {
 })
 
 test_that("a row with no entry price stops the sync and rolls everything back", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_note(cfg)
   before <- read_trades(con)
   bad <- make_fake_bt()
@@ -93,7 +93,7 @@ test_that("a row with no entry price stops the sync and rolls everything back", 
 })
 
 test_that("a failed sync does not block the next one", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_note(cfg)
   dup <- make_fake_bt()
   dup[signal_id == "s-2", signal_id := "s-1"]
@@ -107,7 +107,7 @@ test_that("a failed sync does not block the next one", {
 })
 
 test_that("a failed first sync leaves the journal empty", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   dup <- make_fake_bt()
   dup[signal_id == "s-2", signal_id := "s-1"]
@@ -121,7 +121,7 @@ test_that("a failed first sync leaves the journal empty", {
 # ---- An empty backtest -------------------------------------------------------
 
 test_that("an empty backtest is refused and the journal is left alone", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_note(cfg)
   before <- read_trades(con)
 
@@ -139,7 +139,7 @@ test_that("an empty backtest is refused and the journal is left alone", {
 })
 
 test_that("an empty data.frame and NULL are refused as well", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_note(cfg)
   before <- read_trades(con)
 
@@ -157,7 +157,7 @@ test_that("an empty data.frame and NULL are refused as well", {
 })
 
 test_that("an empty backtest does not block the next sync", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- journal_with_note(cfg)
   expect_error(sync_journal_from_bt(con, make_fake_bt()[0L]), "no rows")
 

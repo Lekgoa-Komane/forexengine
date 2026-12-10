@@ -4,7 +4,7 @@
 \alias{backtest_analysis}
 \title{Evaluate signals against historical H1 data}
 \usage{
-backtest_analysis(signal_list, config)
+backtest_analysis(signal_list, engine_config)
 }
 \arguments{
 \item{signal_list}{A named list from \code{signals_generator()} with elements:

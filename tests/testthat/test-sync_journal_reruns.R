@@ -6,7 +6,7 @@ time_pattern <- "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
 # ---- The rows ----------------------------------------------------------------
 
 test_that("running the sync again replaces the rows and does not duplicate them", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())
@@ -18,7 +18,7 @@ test_that("running the sync again replaces the rows and does not duplicate them"
 })
 
 test_that("a signal that is no longer in the backtest is removed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   sync_journal_from_bt(con, bt)
@@ -30,7 +30,7 @@ test_that("a signal that is no longer in the backtest is removed", {
 })
 
 test_that("a new signal in the backtest is added", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   sync_journal_from_bt(con, bt[1:3])
@@ -44,7 +44,7 @@ test_that("a new signal in the backtest is added", {
 })
 
 test_that("a trade whose result changed is updated, and keeps its notes", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   sync_journal_from_bt(con, make_fake_bt()) # s-5 is still open
   add_review(con, "s-5", notes = "watching this one")
@@ -74,7 +74,7 @@ test_that("a trade whose result changed is updated, and keeps its notes", {
 # ---- Your manual notes -------------------------------------------------------
 
 test_that("all five review fields come back after a sync", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   sync_journal_from_bt(con, bt)
@@ -103,7 +103,7 @@ test_that("all five review fields come back after a sync", {
 })
 
 test_that("a trade without notes stays without notes", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   sync_journal_from_bt(con, bt)
@@ -118,7 +118,7 @@ test_that("a trade without notes stays without notes", {
 })
 
 test_that("notes follow the signal, not the order of the backtest rows", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   sync_journal_from_bt(con, bt)
@@ -136,7 +136,7 @@ test_that("notes follow the signal, not the order of the backtest rows", {
 # ---- Dates the journal keeps -------------------------------------------------
 
 test_that("created_at stays for old signals and is new for new signals", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   sync_journal_from_bt(con, bt[1:3])
@@ -153,7 +153,7 @@ test_that("created_at stays for old signals and is new for new signals", {
 })
 
 test_that("updated_at moves to the time of the latest sync", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
   bt <- make_fake_bt()
   sync_journal_from_bt(con, bt)
@@ -169,7 +169,7 @@ test_that("updated_at moves to the time of the latest sync", {
 # ---- Clean-up ----------------------------------------------------------------
 
 test_that("the temporary table is gone after a sync", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- open_journal(cfg)
 
   sync_journal_from_bt(con, make_fake_bt())

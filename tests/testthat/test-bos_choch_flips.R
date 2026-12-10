@@ -37,7 +37,12 @@ test_that("the result has the nine documented vectors, one value per bar", {
     sl = c(1.08, NA, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_setequal(
     names(res),
@@ -68,7 +73,12 @@ test_that("a break above the swing high in a bearish trend is a bull CHoCH", {
     sl = c(1.08, NA, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   # the event is on the breach bar only
   expect_equal(res$choch_type, c(NO_CHOCH, NO_CHOCH, "bull_choch", NO_CHOCH))
@@ -88,7 +98,12 @@ test_that("after a bull CHoCH the trend is bullish from the NEXT bar", {
     sl = c(1.08, NA, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(res$trend_state, c("bearish", "bearish", "bearish", "bullish"))
 })
@@ -101,7 +116,12 @@ test_that("a break below the swing low in a bullish trend is a bear CHoCH", {
     sl = c(1.08, NA, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(res$choch_type, c(NO_CHOCH, NO_CHOCH, "bear_choch", NO_CHOCH))
   expect_equal(res$bos_type, rep(NO_BOS, 4))
@@ -118,7 +138,12 @@ test_that("after a bear CHoCH the trend is bearish from the NEXT bar", {
     sl = c(1.08, NA, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(res$trend_state, c("bullish", "bullish", "bullish", "bearish"))
 })
@@ -139,8 +164,18 @@ test_that("a break in the direction of the trend is a BOS and does not flip it",
     sl = c(1.08, NA, NA, NA)
   )
 
-  res_up <- compute_dynamic_bos_choch(up, choch_quant = 0.5)
-  res_down <- compute_dynamic_bos_choch(down, choch_quant = 0.5)
+  res_up <- compute_dynamic_bos_choch(
+    up,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
+  res_down <- compute_dynamic_bos_choch(
+    down,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(res_up$bos_type, c(NO_BOS, NO_BOS, "bull_bos", NO_BOS))
   expect_equal(res_up$choch_type, rep(NO_CHOCH, 4))
@@ -165,7 +200,12 @@ test_that("after a CHoCH a fresh swing re-arms the level and the next break is a
     sl = c(1.08, NA, NA, NA, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(
     res$choch_type,
@@ -191,7 +231,12 @@ test_that("a level is used once: more bars beyond it do not fire again", {
     sl = c(1.08, NA, NA, NA, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(sum(res$choch_type != NO_CHOCH), 1L)
   expect_equal(sum(res$bos_type != NO_BOS), 0L)
@@ -205,7 +250,12 @@ test_that("a newly confirmed swing replaces the previous one", {
     sl = c(1.08, NA, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(res$prev_sh, c(1.10, 1.10, 1.10, 1.12))
   expect_equal(res$bull_level, c(1.10, 1.10, 1.10, 1.12))
@@ -223,7 +273,12 @@ test_that("a move smaller than the volatility threshold is not a breach", {
     sl = c(1.08, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(res$choch_type, rep(NO_CHOCH, 3))
   expect_equal(res$bos_type, rep(NO_BOS, 3))
@@ -233,7 +288,7 @@ test_that("a move smaller than the volatility threshold is not a breach", {
 
 test_that("the size needed comes from the choch_quant quantile of volatility", {
   bars <- make_bars(
-    close = c(1.09, 1.095, 1.11, 1.12, 1.13),
+    close = c(1.09, 1.095, 1.105, 1.12, 1.13),
     bias = "bearish",
     sh = c(1.10, NA, NA, NA, NA),
     sl = c(1.08, NA, NA, NA, NA),
@@ -241,9 +296,19 @@ test_that("the size needed comes from the choch_quant quantile of volatility", {
   )
 
   # the median is 0.6: the 0.9 % move at bar 3 counts
-  middle <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  middle <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
   # the top value is 1.0: bar 3 is too small, bar 4 (1.8 %) counts
-  strict <- compute_dynamic_bos_choch(bars, choch_quant = 1.0)
+  strict <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 1.0,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(which(middle$choch_type != NO_CHOCH), 3L)
   expect_equal(which(strict$choch_type != NO_CHOCH), 4L)
@@ -254,7 +319,12 @@ test_that("the size needed comes from the choch_quant quantile of volatility", {
 test_that("trend_state is set once, from the first bullish or bearish bias", {
   bars <- make_bars(rep(1.09, 4), bias = c(NA, "range", "bullish", "bearish"))
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   # NA and "range" do not seed it, and a later "bearish" does not change it
   expect_equal(res$trend_state, c(NA, NA, "bullish", "bullish"))
@@ -272,7 +342,12 @@ test_that("a wick beyond a swing that closes back inside is a liquidity sweep", 
     sl = c(1.08, NA, NA)
   )
 
-  res <- compute_dynamic_bos_choch(bars, choch_quant = 0.5)
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
 
   expect_equal(res$sweep_type, c(NA, "bull_liq_sweep", "bear_liq_sweep"))
 })

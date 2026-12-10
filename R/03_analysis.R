@@ -468,7 +468,7 @@ signals_generator <- function(exec_list, engine_config) {
 #' head(backtest_results)
 #' }
 
-backtest_analysis <- function(signal_list, config) {
+backtest_analysis <- function(signal_list, engine_config) {
   log_info("Starting backtest engine: Phase 4 signal evaluation.")
 
   # ============================================================================

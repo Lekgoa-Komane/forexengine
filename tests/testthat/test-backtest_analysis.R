@@ -60,7 +60,7 @@ make_signal_row <- function(
   )
 }
 
-# make_valid_config() keeps signal_filter under analysis$trend_filter, but
+# make_valid_engine_config() keeps signal_filter under analysis$trend_filter, but
 # backtest_analysis() reads analysis$signal_filter. This builder copies the
 # settings to where the function looks, so risk_pct and buffer_pipette exist.
 make_bt_config <- function(
@@ -68,7 +68,7 @@ make_bt_config <- function(
   buffer_pipette = 0.5,
   risk_pct = 0.01
 ) {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$analysis$signal_filter <- list(
     risk_pct = risk_pct,
     buffer_pipette = buffer_pipette

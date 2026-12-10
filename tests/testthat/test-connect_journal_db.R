@@ -35,7 +35,7 @@ count_trades <- function(con) {
 # ---- The database file and folder -------------------------------------------
 
 test_that("returns an open connection and creates the database file", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
 
   con <- connect_for_test(cfg)
 
@@ -45,7 +45,7 @@ test_that("returns an open connection and creates the database file", {
 })
 
 test_that("the file name comes from the config", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$database$table_prefixes$journal <- "my_journal"
 
   con <- connect_for_test(cfg)
@@ -56,7 +56,7 @@ test_that("the file name comes from the config", {
 })
 
 test_that("creates the folder when it is missing, even several levels deep", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$forexengine$db_dir <- file.path(
     tempfile("missing"),
     "deeper",
@@ -73,7 +73,7 @@ test_that("creates the folder when it is missing, even several levels deep", {
 # ---- The table --------------------------------------------------------------
 
 test_that("creates the trades table with every column the sync and readers use", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- connect_for_test(cfg)
 
   needed <- c(
@@ -118,7 +118,7 @@ test_that("creates the trades table with every column the sync and readers use",
 })
 
 test_that("running it again is safe and keeps the data", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   first <- connect_journal_db(cfg)
   add_minimal_trade(first)
   DBI::dbDisconnect(first)
@@ -129,7 +129,7 @@ test_that("running it again is safe and keeps the data", {
 })
 
 test_that("a new row gets the table's default values", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- connect_for_test(cfg)
 
   add_minimal_trade(con)
@@ -145,7 +145,7 @@ test_that("a new row gets the table's default values", {
 # ---- The table's own rules --------------------------------------------------
 
 test_that("the table refuses a repeated signal_id", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- connect_for_test(cfg)
   add_minimal_trade(con, "s1")
 
@@ -154,7 +154,7 @@ test_that("the table refuses a repeated signal_id", {
 })
 
 test_that("the table refuses a status that is not allowed", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- connect_for_test(cfg)
 
   expect_error(
@@ -168,7 +168,7 @@ test_that("the table refuses a status that is not allowed", {
 })
 
 test_that("the table accepts each of its four statuses", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- connect_for_test(cfg)
 
   for (st in c("open", "closed", "breakeven", "cancelled")) {
@@ -187,7 +187,7 @@ test_that("the table accepts each of its four statuses", {
 })
 
 test_that("the table refuses a rating outside 1 to 5", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- connect_for_test(cfg)
 
   expect_error(
@@ -201,7 +201,7 @@ test_that("the table refuses a rating outside 1 to 5", {
 })
 
 test_that("the table refuses a row with no entry price", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   con <- connect_for_test(cfg)
 
   expect_error(
@@ -217,7 +217,7 @@ test_that("the table refuses a row with no entry price", {
 # ---- An older database ------------------------------------------------------
 
 test_that("an older table without exit_reason is upgraded and keeps its rows", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   dir.create(
     cfg$paths$forexengine$db_dir,
     recursive = TRUE,
@@ -252,7 +252,7 @@ test_that("an older table without exit_reason is upgraded and keeps its rows", {
 # ---- Failures ---------------------------------------------------------------
 
 test_that("stops with an error when the database cannot be opened", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   # a plain FILE where the folder should be, so nothing can be created under it
   blocker <- tempfile("blocker")
   writeLines("not a folder", blocker)
@@ -262,14 +262,14 @@ test_that("stops with an error when the database cannot be opened", {
 })
 
 test_that("stops when the config has no database folder", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   cfg$paths$forexengine$db_dir <- NULL
 
   expect_error(connect_journal_db(cfg))
 })
 
 test_that("a file that is not a database stops with an error", {
-  cfg <- make_valid_config()
+  cfg <- make_valid_engine_config()
   dir.create(
     cfg$paths$forexengine$db_dir,
     recursive = TRUE,
