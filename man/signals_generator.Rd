@@ -13,7 +13,7 @@ signals_generator(exec_list, engine_config)
 \item \code{h1_data} data.table with H1 candle data
 }}
 
-\item{config}{A validated configuration list from \code{load_engine_config()}.
+\item{engine_config}{A validated configuration list from \code{load_engine_config()}.
 Must contain the \code{analysis$signal_filter} section with keys
 \code{min_confluence}, \code{risk_pct}, and optionally
 \code{min_risk_reward}.}

@@ -13,7 +13,7 @@
 #'     \item \code{exec_data} data.table containing candidate setups
 #'     \item \code{h1_data} data.table with H1 candle data
 #'   }
-#' @param config A validated configuration list from `load_engine_config()`.
+#' @param engine_config A validated configuration list from `load_engine_config()`.
 #'   Must contain the \code{analysis$signal_filter} section with keys
 #'   \code{min_confluence}, \code{risk_pct}, and optionally
 #'   \code{min_risk_reward}.

@@ -90,7 +90,7 @@ test_that("a break above the swing high in a bearish trend is a bull CHoCH", {
   expect_equal(res$bear_level, rep(1.08, 4))
 })
 
-test_that("after a bull CHoCH the trend is bullish from the NEXT bar", {
+test_that("on the bull CHoCH bar itself the trend is already bullish", {
   bars <- make_bars(
     c(1.0900, 1.0950, 1.1100, 1.1200),
     "bearish",
@@ -105,7 +105,8 @@ test_that("after a bull CHoCH the trend is bullish from the NEXT bar", {
     vol_min_obs = 1L
   )
 
-  expect_equal(res$trend_state, c("bearish", "bearish", "bearish", "bullish"))
+  # the flip is shown on the CHoCH bar (bar 3), not one bar later
+  expect_equal(res$trend_state, c("bearish", "bearish", "bullish", "bullish"))
 })
 
 test_that("a break below the swing low in a bullish trend is a bear CHoCH", {
@@ -130,7 +131,7 @@ test_that("a break below the swing low in a bullish trend is a bear CHoCH", {
   expect_equal(res$bull_level, rep(1.10, 4))
 })
 
-test_that("after a bear CHoCH the trend is bearish from the NEXT bar", {
+test_that("on the bear CHoCH bar itself the trend is already bearish", {
   bars <- make_bars(
     c(1.0900, 1.0850, 1.0700, 1.0600),
     "bullish",
@@ -145,7 +146,8 @@ test_that("after a bear CHoCH the trend is bearish from the NEXT bar", {
     vol_min_obs = 1L
   )
 
-  expect_equal(res$trend_state, c("bullish", "bullish", "bullish", "bearish"))
+  # the flip is shown on the CHoCH bar (bar 3), not one bar later
+  expect_equal(res$trend_state, c("bullish", "bullish", "bearish", "bearish"))
 })
 
 # ---- BOS: the trend continues, nothing flips --------------------------------
@@ -217,7 +219,7 @@ test_that("after a CHoCH a fresh swing re-arms the level and the next break is a
   )
   expect_equal(
     res$trend_state,
-    c("bearish", "bearish", "bearish", "bullish", "bullish", "bullish")
+    c("bearish", "bearish", "bullish", "bullish", "bullish", "bullish")
   )
   expect_equal(res$bull_level, c(1.10, 1.10, 1.10, NA, 1.15, 1.15))
   expect_equal(res$choch_level, c(1.10, 1.10, 1.10, 1.08, 1.08, 1.15))
@@ -328,6 +330,117 @@ test_that("trend_state is set once, from the first bullish or bearish bias", {
 
   # NA and "range" do not seed it, and a later "bearish" does not change it
   expect_equal(res$trend_state, c(NA, NA, "bullish", "bullish"))
+})
+
+# ---- Used levels stay used (a broken level never comes back) -------------------
+
+test_that("a level broken before a range is not used again when the trend resumes", {
+  # bars 1-4 trend, bars 5-6 range, bars 7-8 trend again.
+  # Bar 4 breaks the swing high 1.10 (BOS). The old code put that same high
+  # back as an active level when the trend resumed, so bar 7 (1.12) fired a
+  # second BOS on a level that was already broken.
+  bars <- make_bars(
+    close = c(1.09, 1.09, 1.09, 1.11, 1.105, 1.105, 1.12, 1.125),
+    bias = c(rep("bullish", 4), "range", "range", "bullish", "bullish"),
+    sh = c(1.10, rep(NA, 7)),
+    sl = c(NA, 1.08, rep(NA, 6))
+  )
+
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
+
+  # one BOS only, on bar 4
+  expect_equal(which(res$bos_type != NO_BOS), 4L)
+  expect_equal(res$bos_type[4], "bull_bos")
+  expect_equal(res$choch_type, rep(NO_CHOCH, 8))
+  # the broken high stays cleared through the range and after it
+  expect_equal(res$bull_level, c(1.10, 1.10, 1.10, 1.10, NA, NA, NA, NA))
+  # the swing low was never broken, so it is still active
+  expect_equal(res$bear_level, c(NA, rep(1.08, 7)))
+})
+
+# ---- A range breakout gets one label, and sets the trend -----------------------
+
+test_that("an upward range breakout sets the trend to bullish with no extra CHoCH", {
+  # bars 1-3 bearish trend, bars 4-6 range, bars 7-10 bullish trend.
+  # Bar 6 breaks out of the range upward. The old code kept the trend as
+  # "bearish", so bar 7 labelled the same move again as a bull CHoCH.
+  bars <- make_bars(
+    close = c(1.09, 1.09, 1.09, 1.09, 1.09, 1.12, 1.13, 1.14, 1.15, 1.16),
+    bias = c(rep("bearish", 3), rep("range", 3), rep("bullish", 4)),
+    sh = c(1.10, rep(NA, 9)),
+    sl = c(NA, 1.08, rep(NA, 8))
+  )
+
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
+
+  expect_equal(res$bos_type[6], "bull_range_bos")
+  expect_equal(sum(res$bos_type != NO_BOS), 1L)
+  # no CHoCH anywhere: the same move is not labelled a second time
+  expect_equal(res$choch_type, rep(NO_CHOCH, 10))
+  # the trend is bullish on the breakout bar itself
+  expect_equal(res$trend_state, c(rep("bearish", 5), rep("bullish", 5)))
+})
+
+test_that("a downward range breakout sets the trend to bearish with no extra CHoCH", {
+  bars <- make_bars(
+    close = c(1.09, 1.09, 1.09, 1.09, 1.09, 1.07, 1.06, 1.05, 1.04, 1.03),
+    bias = c(rep("bullish", 3), rep("range", 3), rep("bearish", 4)),
+    sh = c(1.10, rep(NA, 9)),
+    sl = c(NA, 1.08, rep(NA, 8))
+  )
+
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
+
+  expect_equal(res$bos_type[6], "bear_range_bos")
+  expect_equal(sum(res$bos_type != NO_BOS), 1L)
+  expect_equal(res$choch_type, rep(NO_CHOCH, 10))
+  expect_equal(res$trend_state, c(rep("bullish", 5), rep("bearish", 5)))
+})
+
+# ---- Swings with exactly the same price ----------------------------------------
+
+test_that("a new swing at exactly the same price still counts as a new swing", {
+  # Bar 3 breaks the swing high 1.10 (BOS) and clears the level. On bar 4 a
+  # new swing high is confirmed at exactly 1.10. The old code compared its
+  # price with the last swing, saw no difference, and ignored it, so the level
+  # stayed cleared and bar 5 (1.12) could not fire. A confirmed swing is
+  # always a new swing, whatever its price.
+  bars <- make_bars(
+    close = c(1.09, 1.09, 1.11, 1.09, 1.12),
+    bias = "bullish",
+    sh = c(1.10, NA, NA, 1.10, NA),
+    sl = c(NA, 1.08, NA, NA, NA)
+  )
+
+  res <- compute_dynamic_bos_choch(
+    bars,
+    choch_quant = 0.5,
+    vol_window = 20L,
+    vol_min_obs = 1L
+  )
+
+  # the level is armed again on bar 4
+  expect_equal(res$bull_level, rep(1.10, 5))
+  expect_equal(
+    res$bos_type,
+    c(NO_BOS, NO_BOS, "bull_bos", NO_BOS, "bull_bos")
+  )
+  expect_equal(res$choch_type, rep(NO_CHOCH, 5))
 })
 
 # ---- Liquidity sweeps -------------------------------------------------------------

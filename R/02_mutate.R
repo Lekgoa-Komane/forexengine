@@ -1,20 +1,40 @@
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 # institutional_mapping_helpres ----------------------------------------------
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# roll_med()  -  TRAILING median (no lookahead)
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+#
+# Replace the old roll_med() at the top of 02_mutate.R with this one.
+# NOTHING ELSE in flag_anomalies() changes: it keeps its shift() calls.
+#
+# Old:  runmed(x, k = win_sz, endrule = "keep")
+#       -> CENTRED window: bar i looked at bars i-h ... i+h (future too).
+# New:  roll::roll_median(x, width = win_sz, min_obs = win_sz)
+#       -> TRAILING window: bar i looks at bars i-win_sz+1 ... i (past only).
+#
+# With the shift() in flag_anomalies(), the limit for bar i is the median of
+# bars i-win_sz ... i-1. Strictly older bars: no current bar, no future bar.
+#
+# One change in behaviour: the first `win_sz` bars of each ticker have no
+# full history yet, so they get NA (before, the first and last bars were
+# copied raw by endrule = "keep"). NA limits mean "not flagged", because
+# flag_anomalies() already does fcoalesce(..., FALSE).
+
+#' @noRd
+roll_med <- function(x, win_sz) {
+  n <- length(x)
+  if (win_sz < 3 || n < win_sz) {
+    return(rep(NA_real_, n))
+  }
+  roll::roll_median(x, width = win_sz, min_obs = win_sz)
+}
+
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 # ANOMALY FLAG (one TRUE/FALSE per candle, nothing is deleted)
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 #
-# Rolling median that works on any group size and never forks
-#' @noRd
-roll_med <- function(x, win_sz) {
-  n <- length(x)
-  # window can't be bigger than the data
-  win_sz <- min(win_sz, if (n %% 2 == 0) n - 1 else n)
-  if (win_sz < 3) {
-    return(rep(NA_real_, n))
-  }
-  runmed(x, k = win_sz, endrule = "keep")
-}
-
 # A candle is an anomaly when it is much bigger than normal AND has a big gap
 # or a big wick. Same rules as before: step 2 only moves them, nothing changed.
 #
@@ -803,36 +823,25 @@ compute_swings_and_bias <- function(
 }
 
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-# DYNAMIC BOS / CHoCH STATE MACHINE
+# DYNAMIC BOS / CHoCH STATE MACHINE  (corrected version)
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 #
-# Walk one ticker's bars in chronological order and derive, per bar:
-#   prev_sh     : last confirmed swing high
-#   prev_sl     : last confirmed swing low
-#   bull_level  : currently active unbreached swing high
-#   bear_level  : currently active unbreached swing low
-#   choch_level : reversal-side level for the current trend_state
-#   choch_type  : CHoCH label - non-"no_choch" ONLY on the breach bar
-#   bos_type    : BOS label   - non-"no_bos"   ONLY on the breach bar
-#   sweep_type  : liquidity-sweep flag
-#   trend_state : "bullish" | "bearish" - the structural trend, updated
-#                 ONLY on a CHoCH event. Seeded from the first non-NA,
-#                 non-range bias seen in the ticker.
+# What changed (search for "FIX" in the code):
+#   FIX 1  A level that was already broken is never brought back to life
+#          (after trend -> range -> trend, or when a range starts).
+#   FIX 2  A range breakout now sets trend_state to the breakout direction,
+#          so the same move is not labelled a second time as a CHoCH.
+#   FIX 3  trend_state on a CHoCH / range-breakout bar now shows the NEW
+#          trend (it used to show the old one for one more bar).
+#   FIX 4  A new swing is any non-NA swing_high / swing_low. The old test
+#          (value different from the last swing) ignored a swing that had
+#          exactly the same price as the one before it.
 #
-# Semantics
-#   * A confirmed swing replaces the previous candidate on that side.
-#   * Both sides are tracked independently and simultaneously.
-#   * A breach is only an event if the close moves more than vol_thresh
-#     away from the level.
-#   * After a breach the level is cleared; a fresh swing must confirm
-#     before a new event can fire on that side.
-#
-# Label rule (uses internal trend_state, NOT bias[i])
-#   * close > active_up and trend_state == "bearish" -> bull_choch
-#   * close > active_up and trend_state == "bullish" -> bull_bos
-#   * close < active_dn and trend_state == "bullish" -> bear_choch
-#   * close < active_dn and trend_state == "bearish" -> bear_bos
-# trend_state flips ONLY on a CHoCH, never on a BOS.
+# Everything else is the same as before:
+#   * Label rule uses trend_state (not bias[i]).
+#   * trend_state flips ONLY on a CHoCH (or a range breakout), never on a BOS.
+#   * A breach needs a CLOSE past the level by more than vol_thresh.
+#   * After a breach the level is cleared until a fresh swing confirms.
 
 compute_dynamic_bos_choch <- function(
   dt,
@@ -854,7 +863,7 @@ compute_dynamic_bos_choch <- function(
   choch_typ_out <- rep("no_choch", n)
   bos_typ_out <- rep("no_bos", n)
   sweep_out <- rep(NA_character_, n)
-  trend_state_out <- rep(NA_character_, n) # <-- new
+  trend_state_out <- rep(NA_character_, n)
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # Local bindings
@@ -883,6 +892,8 @@ compute_dynamic_bos_choch <- function(
   active_dn <- NA_real_
   range_hi <- NA_real_
   range_lo <- NA_real_
+  done_sh <- NA_real_ # FIX 1: last swing high that was already broken
+  done_sl <- NA_real_ # FIX 1: last swing low that was already broken
   mode <- NA_character_ # "trend" | "range"
   trend_state <- NA_character_ # "bullish" | "bearish"  (internal)
 
@@ -890,8 +901,6 @@ compute_dynamic_bos_choch <- function(
 
   for (i in seq_len(n)) {
     # --- 0. Seed trend_state from the first non-NA, non-range bias -----
-    # Done once per ticker. After this, trend_state flips ONLY on a
-    # CHoCH event, so bias changes are ignored for label purposes.
     if (
       is.na(trend_state) &&
         !is.na(bias[i]) &&
@@ -903,8 +912,10 @@ compute_dynamic_bos_choch <- function(
     # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     # 1. New swing confirmation
     # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    new_sh <- !is.na(sh[i]) && (is.na(last_sh) || sh[i] != last_sh)
-    new_sl <- !is.na(sl[i]) && (is.na(last_sl) || sl[i] != last_sl)
+    # FIX 4: swing_high / swing_low are NA except on the confirmation bar,
+    # so any non-NA value is a new swing (even if the price is equal).
+    new_sh <- !is.na(sh[i])
+    new_sl <- !is.na(sl[i])
 
     if (new_sh) {
       last_sh <- sh[i]
@@ -935,12 +946,16 @@ compute_dynamic_bos_choch <- function(
     }
 
     if (!is.na(new_mode) && (is.na(mode) || new_mode != mode)) {
+      # FIX 1: only use a swing as a level if it has NOT already been broken
+      sh_open <- !is.na(last_sh) && (is.na(done_sh) || last_sh != done_sh)
+      sl_open <- !is.na(last_sl) && (is.na(done_sl) || last_sl != done_sl)
+
       if (new_mode == "range") {
-        range_hi <- last_sh
-        range_lo <- last_sl
+        range_hi <- if (sh_open) last_sh else NA_real_
+        range_lo <- if (sl_open) last_sl else NA_real_
       } else {
-        active_up <- last_sh
-        active_dn <- last_sl
+        active_up <- if (sh_open) last_sh else NA_real_
+        active_dn <- if (sl_open) last_sl else NA_real_
         range_hi <- NA_real_
         range_lo <- NA_real_
       }
@@ -954,7 +969,7 @@ compute_dynamic_bos_choch <- function(
     prev_sl_out[i] <- last_sl
     bull_lvl_out[i] <- active_up
     bear_lvl_out[i] <- active_dn
-    trend_state_out[i] <- trend_state # <-- new
+    trend_state_out[i] <- trend_state
 
     # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     # 4. Optional diagnostic
@@ -985,33 +1000,37 @@ compute_dynamic_bos_choch <- function(
     # 6. Breach detection (trend mode)
     # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     if (!is.na(mode) && mode == "trend") {
-      # Bull-side breach: label from trend_state, not bias[i]
+      # Bull-side breach
       if (!is.na(active_up) && cl[i] > active_up) {
         move <- log(cl[i] / active_up) * 100
         if (!is.na(vol_thresh[i]) && move > vol_thresh[i]) {
           if (!is.na(trend_state) && trend_state == "bearish") {
             choch_typ_out[i] <- "bull_choch"
             trend_state <- "bullish" # flip
+            trend_state_out[i] <- trend_state # FIX 3
           } else {
             bos_typ_out[i] <- "bull_bos"
           }
           choch_lvl_out[i] <- active_up
+          done_sh <- active_up # FIX 1: remember it is used up
           active_up <- NA_real_
           next
         }
       }
 
-      # Bear-side breach: label from trend_state, not bias[i]
+      # Bear-side breach
       if (!is.na(active_dn) && cl[i] < active_dn) {
         move <- log(cl[i] / active_dn) * 100
         if (!is.na(vol_thresh[i]) && move < -vol_thresh[i]) {
           if (!is.na(trend_state) && trend_state == "bullish") {
             choch_typ_out[i] <- "bear_choch"
             trend_state <- "bearish" # flip
+            trend_state_out[i] <- trend_state # FIX 3
           } else {
             bos_typ_out[i] <- "bear_bos"
           }
           choch_lvl_out[i] <- active_dn
+          done_sl <- active_dn # FIX 1: remember it is used up
           active_dn <- NA_real_
           next
         }
@@ -1020,14 +1039,18 @@ compute_dynamic_bos_choch <- function(
       # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
       # 7. Breach detection (range mode)
       # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-      # Range breakout does NOT flip trend_state - it seeds the next
-      # trend_state on the following bar via step 0 (bias will be
-      # directional once the breakout is confirmed).
+      # FIX 2: a range breakout sets trend_state to the breakout direction
+      # and marks every known swing as used. The next trend starts clean and
+      # the same move is not labelled again as a CHoCH.
       if (!is.na(range_hi) && cl[i] > range_hi) {
         move <- log(cl[i] / range_hi) * 100
         if (!is.na(vol_thresh[i]) && move > vol_thresh[i]) {
           bos_typ_out[i] <- "bull_range_bos"
           choch_lvl_out[i] <- range_hi
+          trend_state <- "bullish"
+          trend_state_out[i] <- trend_state # FIX 3
+          done_sh <- last_sh
+          done_sl <- last_sl
           range_hi <- NA_real_
           range_lo <- NA_real_
           next
@@ -1038,6 +1061,10 @@ compute_dynamic_bos_choch <- function(
         if (!is.na(vol_thresh[i]) && move < -vol_thresh[i]) {
           bos_typ_out[i] <- "bear_range_bos"
           choch_lvl_out[i] <- range_lo
+          trend_state <- "bearish"
+          trend_state_out[i] <- trend_state # FIX 3
+          done_sh <- last_sh
+          done_sl <- last_sl
           range_hi <- NA_real_
           range_lo <- NA_real_
           next
@@ -1070,12 +1097,13 @@ compute_dynamic_bos_choch <- function(
     choch_type = choch_typ_out,
     bos_type = bos_typ_out,
     sweep_type = sweep_out,
-    trend_state = trend_state_out # <-- new
+    trend_state = trend_state_out
   )
 }
 
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 # Institutional Mapping ---------------------------------------------------
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
 #' Perform institutional mapping for one timeframe
 #'
@@ -2929,8 +2957,9 @@ institutional_mapping <- function(dt, engine_config) {
   return(results)
 }
 
-
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 # Reversal_watch ----------------------------------------------------------
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
 #' Compute Stage 1 Reversal Watch
 #'
@@ -3940,7 +3969,9 @@ compute_reversal_watch <- function(
   )
 }
 
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 # Market Context ----------------------------------------------------------
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
 #' Combine multi-timeframe institutional analysis and compute market context
 #'

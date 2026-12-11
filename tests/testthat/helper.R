@@ -159,8 +159,7 @@ make_valid_engine_config <- function() {
         name = "Gold crash",
         start = "2013-04-12 00:00:00",
         end = "2013-04-16 00:00:00",
-        tickers = c("xauusd", "xagusd"),
-        note = "Record highs then a sharp fall"
+        tickers = c("xauusd", "xagusd")
       )
     )
   )
