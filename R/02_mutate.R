@@ -2388,6 +2388,7 @@ institutional_mapping <- function(dt, engine_config) {
         get(registry),
         c(
           "formed_at",
+          "swing_time",
           "type_id",
           "type",
           "type_zone_bot_value",
