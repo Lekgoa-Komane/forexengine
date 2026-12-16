@@ -300,7 +300,7 @@ make_dol_table <- function(
 
 # -------- full mutate-bundle builder ----------------------------------------
 
-make_mutate_bundle <- function(
+make_smc_bundle <- function(
   tf,
   h1_bundle,
   bias_pattern,
@@ -450,7 +450,7 @@ build_fixture <- function() {
     )
     h1[, kill_zone := (seq_len(.N) %% 2L) == 0L]
 
-    wk <- make_mutate_bundle(
+    wk <- make_smc_bundle(
       "weekly",
       h1,
       bp,
@@ -458,7 +458,7 @@ build_fixture <- function() {
       asset_class = ac,
       with_zones = tk != "audcad"
     )
-    dy <- make_mutate_bundle(
+    dy <- make_smc_bundle(
       "daily",
       h1,
       bp,
@@ -466,7 +466,7 @@ build_fixture <- function() {
       asset_class = ac,
       with_zones = tk != "audcad"
     )
-    h4 <- make_mutate_bundle(
+    h4 <- make_smc_bundle(
       "h4",
       h1,
       bp,
@@ -495,10 +495,10 @@ build_fixture <- function() {
   }
 
   list(
-    weekly_mutate = merge_bundles("wk"),
-    daily_mutate = merge_bundles("dy"),
-    h4_mutate = merge_bundles("h4"),
-    h1_mutate = merge_bundles("h1"),
+    weekly_smc = merge_bundles("wk"),
+    daily_smc = merge_bundles("dy"),
+    h4_smc = merge_bundles("h4"),
+    h1_smc = merge_bundles("h1"),
     reversal_watch = empty_reversal_watch()
   )
 }
@@ -512,10 +512,10 @@ test_that("market_context() returns h1_data + exec_data with expected schema", {
   fx <- build_fixture()
 
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -600,10 +600,10 @@ test_that("trend_context fires for aligned and non-aligned HTF bias", {
   fx <- build_fixture()
 
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -618,10 +618,10 @@ test_that("pullback_context lives in exec_data and only holds valid labels", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -637,10 +637,10 @@ test_that("trade_context respects kill_zone and pullback alignment", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -657,10 +657,10 @@ test_that("weekly + daily + h4 DOL columns populate without error", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -679,10 +679,10 @@ test_that("entry_price / sl_price populate for surviving candidates", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -703,10 +703,10 @@ test_that("signal_score is 1..4 and confluence is a character", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -723,13 +723,13 @@ test_that("audcad (no higher-TF zones) hits H1-only confluence fallback", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
-  fx$h1_mutate$h1_data[ticker == "audcad", kill_zone := TRUE]
+  fx$h1_smc$h1_data[ticker == "audcad", kill_zone := TRUE]
 
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -745,14 +745,14 @@ test_that("validation rejects non-data.table input", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   bad <- fx
-  bad$weekly_mutate$weekly_data <- as.data.frame(bad$weekly_mutate$weekly_data)
+  bad$weekly_smc$weekly_data <- as.data.frame(bad$weekly_smc$weekly_data)
 
   expect_error(
     market_context(
-      weekly_mutate = bad$weekly_mutate,
-      daily_mutate = fx$daily_mutate,
-      h4_mutate = fx$h4_mutate,
-      h1_mutate = fx$h1_mutate,
+      weekly_smc = bad$weekly_smc,
+      daily_smc = fx$daily_smc,
+      h4_smc = fx$h4_smc,
+      h1_smc = fx$h1_smc,
       reversal_watch = fx$reversal_watch,
       engine_config = cfg
     ),
@@ -763,14 +763,14 @@ test_that("validation rejects non-data.table input", {
 test_that("validation rejects missing required prefixed columns", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
-  fx$weekly_mutate$weekly_data[, weekly_bos_type := NULL]
+  fx$weekly_smc$weekly_data[, weekly_bos_type := NULL]
 
   expect_error(
     market_context(
-      weekly_mutate = fx$weekly_mutate,
-      daily_mutate = fx$daily_mutate,
-      h4_mutate = fx$h4_mutate,
-      h1_mutate = fx$h1_mutate,
+      weekly_smc = fx$weekly_smc,
+      daily_smc = fx$daily_smc,
+      h4_smc = fx$h4_smc,
+      h1_smc = fx$h1_smc,
       reversal_watch = fx$reversal_watch,
       engine_config = cfg
     ),
@@ -781,14 +781,14 @@ test_that("validation rejects missing required prefixed columns", {
 test_that("validation rejects missing sweep_type on any timeframe", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
-  fx$h4_mutate$h4_data[, h4_sweep_type := NULL]
+  fx$h4_smc$h4_data[, h4_sweep_type := NULL]
 
   expect_error(
     market_context(
-      weekly_mutate = fx$weekly_mutate,
-      daily_mutate = fx$daily_mutate,
-      h4_mutate = fx$h4_mutate,
-      h1_mutate = fx$h1_mutate,
+      weekly_smc = fx$weekly_smc,
+      daily_smc = fx$daily_smc,
+      h4_smc = fx$h4_smc,
+      h1_smc = fx$h1_smc,
       reversal_watch = fx$reversal_watch,
       engine_config = cfg
     ),
@@ -811,10 +811,10 @@ test_that("buffer_pipette missing at BOTH config paths still succeeds (fallback)
   expect_no_error(
     suppressMessages(
       res <- market_context(
-        weekly_mutate = fx$weekly_mutate,
-        daily_mutate = fx$daily_mutate,
-        h4_mutate = fx$h4_mutate,
-        h1_mutate = fx$h1_mutate,
+        weekly_smc = fx$weekly_smc,
+        daily_smc = fx$daily_smc,
+        h4_smc = fx$h4_smc,
+        h1_smc = fx$h1_smc,
         reversal_watch = fx$reversal_watch,
         engine_config = cfg
       )
@@ -828,10 +828,10 @@ test_that("duplicate exec rows are removed (ticker + entry_dol)", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
   res <- market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
@@ -863,17 +863,17 @@ test_that("weekly DOL else-branch fires when resistance_table is empty for eurus
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
-  fx$weekly_mutate$weekly_dol_table <- strip_dol(
-    fx$weekly_mutate$weekly_dol_table,
+  fx$weekly_smc$weekly_dol_table <- strip_dol(
+    fx$weekly_smc$weekly_dol_table,
     ticker_to_strip = "eurusd",
     keep_labels_regex = "^bull_|swing_low"
   )
 
   res <- suppressMessages(market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
@@ -891,17 +891,17 @@ test_that("weekly DOL else-branch fires when support_table is empty for eurusd",
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
-  fx$weekly_mutate$weekly_dol_table <- strip_dol(
-    fx$weekly_mutate$weekly_dol_table,
+  fx$weekly_smc$weekly_dol_table <- strip_dol(
+    fx$weekly_smc$weekly_dol_table,
     ticker_to_strip = "eurusd",
     keep_labels_regex = "^bear_|swing_high"
   )
 
   res <- suppressMessages(market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
@@ -919,17 +919,17 @@ test_that("daily DOL else-branch fires when resistance_table is empty for gbpjpy
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
-  fx$daily_mutate$daily_dol_table <- strip_dol(
-    fx$daily_mutate$daily_dol_table,
+  fx$daily_smc$daily_dol_table <- strip_dol(
+    fx$daily_smc$daily_dol_table,
     ticker_to_strip = "gbpjpy",
     keep_labels_regex = "^bull_|swing_low"
   )
 
   res <- suppressMessages(market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
@@ -947,17 +947,17 @@ test_that("daily DOL else-branch fires when support_table is empty for gbpjpy", 
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
 
-  fx$daily_mutate$daily_dol_table <- strip_dol(
-    fx$daily_mutate$daily_dol_table,
+  fx$daily_smc$daily_dol_table <- strip_dol(
+    fx$daily_smc$daily_dol_table,
     ticker_to_strip = "gbpjpy",
     keep_labels_regex = "^bear_|swing_high"
   )
 
   res <- suppressMessages(market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
@@ -974,13 +974,13 @@ test_that("daily DOL else-branch fires when support_table is empty for gbpjpy", 
 test_that("daily DOT else-branch fires when both target tables are empty", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
-  fx$daily_mutate$daily_dol_table <- fx$daily_mutate$daily_dol_table[0]
+  fx$daily_smc$daily_dol_table <- fx$daily_smc$daily_dol_table[0]
 
   res <- suppressMessages(market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
@@ -999,13 +999,13 @@ test_that("daily DOT else-branch fires when both target tables are empty", {
 test_that("h4 DOT else-branch fires when h4 target table is empty", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
-  fx$h4_mutate$h4_dol_table <- fx$h4_mutate$h4_dol_table[0]
+  fx$h4_smc$h4_dol_table <- fx$h4_smc$h4_dol_table[0]
 
   res <- suppressMessages(market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
@@ -1038,20 +1038,20 @@ test_that("h4 DOT else-branch fires when h4 target table is empty", {
 #                            find_dol_cpp is never called.
 #   * 5007-5011 (exec-sel):  every required exec_dt column is present by
 #                            construction; unreachable from valid input.
-# These five handlers are marked # nocov in 01_mutate.R.
+# These five handlers are marked # nocov in 01_smc.R.
 
 # ---- 3921-3925: unlisting/setkeyv handler (REACHABLE) --------------------
 
 test_that("stage-1 handler fires when h1_data cannot be keyed", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
-  fx$h1_mutate$h1_data <- as.data.frame(fx$h1_mutate$h1_data)
+  fx$h1_smc$h1_data <- as.data.frame(fx$h1_smc$h1_data)
   expect_error(
     suppressMessages(market_context(
-      weekly_mutate = fx$weekly_mutate,
-      daily_mutate = fx$daily_mutate,
-      h4_mutate = fx$h4_mutate,
-      h1_mutate = fx$h1_mutate,
+      weekly_smc = fx$weekly_smc,
+      daily_smc = fx$daily_smc,
+      h4_smc = fx$h4_smc,
+      h1_smc = fx$h1_smc,
       reversal_watch = fx$reversal_watch,
       engine_config = cfg
     )),
@@ -1071,13 +1071,13 @@ test_that("stage-1 handler fires when h1_data cannot be keyed", {
 test_that("stage-12 h1-selection handler fires when h1_trend_state is missing", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
-  fx$h1_mutate$h1_data[, h1_trend_state := NULL]
+  fx$h1_smc$h1_data[, h1_trend_state := NULL]
   expect_error(
     suppressMessages(market_context(
-      weekly_mutate = fx$weekly_mutate,
-      daily_mutate = fx$daily_mutate,
-      h4_mutate = fx$h4_mutate,
-      h1_mutate = fx$h1_mutate,
+      weekly_smc = fx$weekly_smc,
+      daily_smc = fx$daily_smc,
+      h4_smc = fx$h4_smc,
+      h1_smc = fx$h1_smc,
       reversal_watch = fx$reversal_watch,
       engine_config = cfg
     )),
@@ -1090,13 +1090,13 @@ test_that("stage-12 h1-selection handler fires when h1_trend_state is missing", 
 test_that("tail handler fires when h1_data loses pip_conv at output time", {
   cfg <- ensure_signal_filter_path(make_valid_engine_config())
   fx <- build_fixture()
-  fx$h1_mutate$h1_data[, pip_conv := NULL]
+  fx$h1_smc$h1_data[, pip_conv := NULL]
   expect_error(
     suppressMessages(market_context(
-      weekly_mutate = fx$weekly_mutate,
-      daily_mutate = fx$daily_mutate,
-      h4_mutate = fx$h4_mutate,
-      h1_mutate = fx$h1_mutate,
+      weekly_smc = fx$weekly_smc,
+      daily_smc = fx$daily_smc,
+      h4_smc = fx$h4_smc,
+      h1_smc = fx$h1_smc,
       reversal_watch = fx$reversal_watch,
       engine_config = cfg
     )),
@@ -1121,10 +1121,10 @@ strip_all_dol <- function(dol_table, keep_labels_regex) {
 
 run_market_context <- function(fx, cfg) {
   suppressMessages(market_context(
-    weekly_mutate = fx$weekly_mutate,
-    daily_mutate = fx$daily_mutate,
-    h4_mutate = fx$h4_mutate,
-    h1_mutate = fx$h1_mutate,
+    weekly_smc = fx$weekly_smc,
+    daily_smc = fx$daily_smc,
+    h4_smc = fx$h4_smc,
+    h1_smc = fx$h1_smc,
     reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
@@ -1139,8 +1139,8 @@ test_that("weekly bearish rows get NA targets when gbpjpy has no support targets
   )
 
   fx <- build_fixture()
-  fx$weekly_mutate$weekly_dol_table <- strip_dol(
-    fx$weekly_mutate$weekly_dol_table,
+  fx$weekly_smc$weekly_dol_table <- strip_dol(
+    fx$weekly_smc$weekly_dol_table,
     ticker_to_strip = "gbpjpy",
     keep_labels_regex = "^bear_|swing_high"
   )
@@ -1159,8 +1159,8 @@ test_that("with no H1 resistance targets, no bullish row carries an entry target
   )
 
   fx <- build_fixture()
-  fx$h1_mutate$h1_dol_table <- strip_all_dol(
-    fx$h1_mutate$h1_dol_table,
+  fx$h1_smc$h1_dol_table <- strip_all_dol(
+    fx$h1_smc$h1_dol_table,
     keep_labels_regex = "^bull_|swing_low"
   )
   res <- run_market_context(fx, cfg)
@@ -1178,8 +1178,8 @@ test_that("with no H1 support targets, no bearish row carries an entry target", 
   )
 
   fx <- build_fixture()
-  fx$h1_mutate$h1_dol_table <- strip_all_dol(
-    fx$h1_mutate$h1_dol_table,
+  fx$h1_smc$h1_dol_table <- strip_all_dol(
+    fx$h1_smc$h1_dol_table,
     keep_labels_regex = "^bear_|swing_high"
   )
   res <- run_market_context(fx, cfg)
@@ -1192,37 +1192,37 @@ test_that("DIAGNOSTIC (delete me afterwards)", {
   fx <- build_fixture()
 
   cat("\n--- H1 date range ---\n")
-  print(fx$h1_mutate$h1_data[,
+  print(fx$h1_smc$h1_data[,
     .(from = min(date_time), to = max(date_time)),
     by = ticker
   ])
 
   cat("\n--- weekly rows: date range ---\n")
-  print(fx$weekly_mutate$weekly_data[,
+  print(fx$weekly_smc$weekly_data[,
     .(from = min(date_time), to = max(date_time), n = .N),
     by = ticker
   ])
 
   cat("\n--- daily rows: date range ---\n")
-  print(fx$daily_mutate$daily_data[,
+  print(fx$daily_smc$daily_data[,
     .(from = min(date_time), to = max(date_time), n = .N),
     by = ticker
   ])
 
   cat("\n--- h4 rows: date range ---\n")
-  print(fx$h4_mutate$h4_data[,
+  print(fx$h4_smc$h4_data[,
     .(from = min(date_time), to = max(date_time), n = .N),
     by = ticker
   ])
 
   cat("\n--- weekly bias ---\n")
-  print(fx$weekly_mutate$weekly_data[, .N, by = .(ticker, weekly_bias)])
+  print(fx$weekly_smc$weekly_data[, .N, by = .(ticker, weekly_bias)])
 
   cat("\n--- daily bias ---\n")
-  print(fx$daily_mutate$daily_data[, .N, by = .(ticker, daily_bias)])
+  print(fx$daily_smc$daily_data[, .N, by = .(ticker, daily_bias)])
 
   cat("\n--- h4 bias ---\n")
-  print(fx$h4_mutate$h4_data[, .N, by = .(ticker, h4_bias)])
+  print(fx$h4_smc$h4_data[, .N, by = .(ticker, h4_bias)])
 
   succeed()
 })
