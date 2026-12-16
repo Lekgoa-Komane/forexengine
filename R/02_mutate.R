@@ -6,7 +6,7 @@
 # roll_med()  -  TRAILING median (no lookahead)
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 #
-# Replace the old roll_med() at the top of 02_mutate.R with this one.
+# Replace the old roll_med() at the top of 02_smc.R with this one.
 # NOTHING ELSE in flag_anomalies() changes: it keeps its shift() calls.
 #
 # Old:  runmed(x, k = win_sz, endrule = "keep")
@@ -2796,10 +2796,10 @@ institutional_mapping <- function(dt, engine_config) {
 #' FVG/OB zones that also sit inside the larger zone. This is an early
 #' warning detector, not a trade signal.
 #'
-#' @param weekly_mutated List from `institutional_mapping()` for weekly data.
-#' @param daily_mutated List from `institutional_mapping()` for daily data.
-#' @param h4_mutated List from `institutional_mapping()` for H4 data.
-#' @param h1_mutated List from `institutional_mapping()` for H1 data.
+#' @param weekly_smc List from `institutional_mapping()` for weekly data.
+#' @param daily_smc List from `institutional_mapping()` for daily data.
+#' @param h4_smc List from `institutional_mapping()` for H4 data.
+#' @param h1_smc List from `institutional_mapping()` for H1 data.
 #'
 #' @return A data.table with swing point, zone, H1 CHoCH, and confluence string.
 #'
@@ -2808,10 +2808,10 @@ institutional_mapping <- function(dt, engine_config) {
 #' @export
 
 compute_reversal_watch <- function(
-  weekly_mutated,
-  daily_mutated,
-  h4_mutated,
-  h1_mutated
+  weekly_smc,
+  daily_smc,
+  h4_smc,
+  h1_smc
 ) {
   log_info("Starting Stage 1 reversal watch computation")
 
@@ -2820,7 +2820,7 @@ compute_reversal_watch <- function(
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   h1_data <- tryCatch(
     {
-      h1 <- h1_mutated$h1_data
+      h1 <- h1_smc$h1_data
       log_info("Extracted h1_data successfully")
       h1
     },
@@ -2832,7 +2832,7 @@ compute_reversal_watch <- function(
 
   h1_registry <- tryCatch(
     {
-      h1_registry <- h1_mutated$h1_registry
+      h1_registry <- h1_smc$h1_registry
       log_info("Extracted h1_registry successfully")
       h1_registry
     },
@@ -2844,7 +2844,7 @@ compute_reversal_watch <- function(
 
   daily_data <- tryCatch(
     {
-      dd <- daily_mutated$daily_data[
+      dd <- daily_smc$daily_data[
         h1_data[, date_time[1], by = ticker],
         on = .(ticker),
         {
@@ -2863,7 +2863,7 @@ compute_reversal_watch <- function(
 
   daily_registry <- tryCatch(
     {
-      dr <- daily_mutated$daily_registry
+      dr <- daily_smc$daily_registry
       log_info("Extracted daily_registry successfully")
       dr
     },
@@ -2875,7 +2875,7 @@ compute_reversal_watch <- function(
 
   weekly_data <- tryCatch(
     {
-      wd <- weekly_mutated$weekly_data[
+      wd <- weekly_smc$weekly_data[
         h1_data[, date_time[1], by = ticker],
         on = .(ticker),
         {
@@ -2894,7 +2894,7 @@ compute_reversal_watch <- function(
 
   weekly_registry <- tryCatch(
     {
-      wr <- weekly_mutated$weekly_registry
+      wr <- weekly_smc$weekly_registry
       log_info("Extracted weekly_registry successfully")
       wr
     },
@@ -3809,14 +3809,14 @@ compute_reversal_watch <- function(
 #' confluence, computes Draw on Liquidity (DOL) and Draw on Trigger (DOT)
 #' levels, and produces an execution table with candidate trades.
 #'
-#' @param weekly_mutate List returned by `institutional_mapping()` for weekly
+#' @param weekly_smc List returned by `institutional_mapping()` for weekly
 #'   data. Must contain `weekly_data`, `weekly_registry`, and
 #'   `weekly_dol_table`.
-#' @param daily_mutate List for daily data with `daily_data`,
+#' @param daily_smc List for daily data with `daily_data`,
 #'   `daily_registry`, `daily_dol_table`.
-#' @param h4_mutate List for H4 data with `h4_data`, `h4_registry`,
+#' @param h4_smc List for H4 data with `h4_data`, `h4_registry`,
 #'   `h4_dol_table`.
-#' @param h1_mutate List for H1 data with `h1_data`, `h1_registry`,
+#' @param h1_smc List for H1 data with `h1_data`, `h1_registry`,
 #'   `h1_dol_table`.
 #' @param reversal_watch A list containing weekly and daily reversal watch tables
 #'   produced by `compute_reversal_watch()`.
@@ -3838,10 +3838,10 @@ compute_reversal_watch <- function(
 #' \dontrun{
 #' engine_config <- load_engine_config()
 #' context <- market_context(
-#'   weekly_mutate = weekly_mutate,
-#'   daily_mutate = daily_mutate,
-#'   h4_mutate = h4_mutate,
-#'   h1_mutate = h1_mutate,
+#'   weekly_smc = weekly_smc,
+#'   daily_smc = daily_smc,
+#'   h4_smc = h4_smc,
+#'   h1_smc = h1_smc,
 #'   reversal_watch = reversal_watch,
 #'   engine_config = engine_config
 #' )
@@ -3849,10 +3849,10 @@ compute_reversal_watch <- function(
 #' }
 
 market_context <- function(
-  weekly_mutate,
-  daily_mutate,
-  h4_mutate,
-  h1_mutate,
+  weekly_smc,
+  daily_smc,
+  h4_smc,
+  h1_smc,
   reversal_watch,
   engine_config
 ) {
@@ -3867,22 +3867,22 @@ market_context <- function(
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   log_info("Starting the unlisting the list data items")
 
-  h1_data <- h1_mutate$h1_data
-  weekly_data <- weekly_mutate$weekly_data
-  daily_data <- daily_mutate$daily_data
-  h4_data <- h4_mutate$h4_data
+  h1_data <- h1_smc$h1_data
+  weekly_data <- weekly_smc$weekly_data
+  daily_data <- daily_smc$daily_data
+  h4_data <- h4_smc$h4_data
   rev_w <- reversal_watch$weekly_final_dt
   rev_d <- reversal_watch$daily_final_dt
 
-  weekly_reg <- weekly_mutate$weekly_registry
-  daily_reg <- daily_mutate$daily_registry
-  h4_reg <- h4_mutate$h4_registry
-  h1_reg <- h1_mutate$h1_registry
+  weekly_reg <- weekly_smc$weekly_registry
+  daily_reg <- daily_smc$daily_registry
+  h4_reg <- h4_smc$h4_registry
+  h1_reg <- h1_smc$h1_registry
 
-  weekly_dol <- weekly_mutate$weekly_dol_table
-  daily_dol <- daily_mutate$daily_dol_table
-  h4_dol <- h4_mutate$h4_dol_table
-  h1_dol <- h1_mutate$h1_dol_table
+  weekly_dol <- weekly_smc$weekly_dol_table
+  daily_dol <- daily_smc$daily_dol_table
+  h4_dol <- h4_smc$h4_dol_table
+  h1_dol <- h1_smc$h1_dol_table
 
   data.table::setkeyv(h1_data, c("asset_class", "ticker", "date_time"))
 
