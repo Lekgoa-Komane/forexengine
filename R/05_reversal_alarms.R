@@ -1029,9 +1029,9 @@ restrict_to_h1_era <- function(period_data, h1_data, tf) {
 #'   4. result tags: did it become a weekly / daily swing?
 #' plus a list of weekly and daily swings that had no alarm.
 #'
-#' @param weekly_mutated List from `institutional_mapping()` for weekly data.
-#' @param daily_mutated List from `institutional_mapping()` for daily data.
-#' @param h1_mutated List from `institutional_mapping()` for H1 data.
+#' @param weekly_smc List from `institutional_mapping()` for weekly data.
+#' @param daily_smc List from `institutional_mapping()` for daily data.
+#' @param h1_smc List from `institutional_mapping()` for H1 data.
 #' @param weekly_lookback Weekly bars needed to confirm a swing.
 #' @param daily_lookback Daily bars needed to confirm a swing.
 #'
@@ -1042,25 +1042,25 @@ restrict_to_h1_era <- function(period_data, h1_data, tf) {
 #' @import data.table
 #' @export
 compute_reversal_alarms <- function(
-  weekly_mutated,
-  daily_mutated,
-  h1_mutated,
+  weekly_smc,
+  daily_smc,
+  h1_smc,
   weekly_lookback = 13L,
   daily_lookback = 21L
 ) {
   log_info("Starting reversal alarms computation")
 
-  h1_data <- h1_mutated$h1_data
+  h1_data <- h1_smc$h1_data
   weekly_data <- restrict_to_h1_era(
-    weekly_mutated$weekly_data,
+    weekly_smc$weekly_data,
     h1_data,
     "weekly"
   )
-  daily_data <- restrict_to_h1_era(daily_mutated$daily_data, h1_data, "daily")
+  daily_data <- restrict_to_h1_era(daily_smc$daily_data, h1_data, "daily")
 
   zones <- prepare_alarm_zones(
-    weekly_mutated$weekly_registry,
-    daily_mutated$daily_registry
+    weekly_smc$weekly_registry,
+    daily_smc$daily_registry
   )
   log_info(sprintf("Prepared %d weekly/daily zones", nrow(zones)))
 
@@ -1132,4 +1132,40 @@ compute_reversal_alarms <- function(
   ))
 
   list(alarms = alarms, missed = missed)
+}
+
+# to_bar_close ------------------------------------------------------------
+
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+# Registry times: move a time to the CLOSE of its bar
+# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+#
+# Suggested place: the same file as period_seconds()
+# (R/21_reversal_alarms.R), or any file in R/.
+# period_seconds() is defined in compute_reversal_alarms.R.
+
+#' Move times to the close of their bar
+#'
+#' Daily and weekly bars are stamped with their START. Something that happens
+#' in a bar is only known when the bar closes:
+#'   * h1, h4: already close times, unchanged
+#'   * daily:  + 23:59
+#'   * weekly: + 4 days 23:59 (Friday 23:59)
+#'
+#' @param x Times as POSIXct, or as seconds since 1970 (what the C++ returns).
+#'   NA stays NA.
+#' @param time_frame "h1", "h4", "daily" or "weekly".
+#'
+#' @return POSIXct in UTC.
+#' @noRd
+to_bar_close <- function(x, time_frame) {
+  x <- as.POSIXct(x, tz = "UTC")
+
+  if (time_frame %in% c("h1", "h4")) {
+    x
+  } else if (time_frame == "daily") {
+    x + period_seconds("daily")
+  } else {
+    x + period_seconds("weekly")
+  }
 }

@@ -747,7 +747,7 @@ compute_swings_and_bias <- function(
           log_info(paste0(
             "starting the determination of ",
             time_frame,
-            " bias based on the sequence of swings ponts"
+            " bias based on the sequence of swings points"
           ))
 
           sw_pts[,
@@ -1771,123 +1771,6 @@ institutional_mapping <- function(dt, engine_config) {
     }
   )
 
-  # # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # # 5. ORDER BLOCKS (OB with IDs) ---
-  # # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # tryCatch(
-  #   {
-  #     log_info(
-  #       paste0("Starting ", time_frame, " order blocks registry computation")
-  #     )
-  #
-  #     # At the current candle (the confirmation candle), look back 4 bars
-  #     # to check if there was a strong bearish OB candidate, and whether
-  #     # price has already expanded strongly away from it.
-  #     # This mirrors Section 4 exactly - detection on confirmation candle,
-  #     # both zone boundaries on the same row, no lookahead.
-  #     dt[,
-  #       `:=`(
-  #         # --- Bullish OB ---
-  #         # 4 bars ago was a strong bearish candle (the OB candidate) & current
-  #         # close shows strong bullish expansion from that candle's open
-  #         bull_ob_top = fifelse(
-  #           shift(open, 4) > shift(close, 4) &
-  #             shift(body_ratio, 4) >=
-  #               quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
-  #             log(
-  #               pmax(close, .Machine$double.xmin) /
-  #                 pmax(shift(open, 4), .Machine$double.xmin)
-  #             ) *
-  #               100 >=
-  #               quantile(abs(body_return), ob_quant, na.rm = TRUE),
-  #           shift(high, 4),
-  #           NA_real_
-  #         ),
-  #
-  #         bull_ob_bot = fifelse(
-  #           shift(open, 4) > shift(close, 4) &
-  #             shift(body_ratio, 4) >=
-  #               quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
-  #             log(
-  #               pmax(close, .Machine$double.xmin) /
-  #                 pmax(shift(open, 4), .Machine$double.xmin)
-  #             ) *
-  #               100 >=
-  #               quantile(abs(body_return), ob_quant, na.rm = TRUE),
-  #           shift(low, 4),
-  #           NA_real_
-  #         ),
-  #
-  #         # --- Bearish OB ---
-  #         # 4 bars ago was a strong bullish candle (the OB candidate) & current
-  #         # close shows strong bearish expansion from that candle's open
-  #         bear_ob_bot = fifelse(
-  #           shift(open, 4) < shift(close, 4) &
-  #             shift(body_ratio, 4) >=
-  #               quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
-  #             log(
-  #               pmax(close, .Machine$double.xmin) /
-  #                 pmax(shift(open, 4), .Machine$double.xmin)
-  #             ) *
-  #               100 <=
-  #               (quantile(abs(body_return), ob_quant, na.rm = TRUE) * -1),
-  #           shift(low, 4),
-  #           NA_real_
-  #         ),
-  #
-  #         bear_ob_top = fifelse(
-  #           shift(open, 4) < shift(close, 4) &
-  #             shift(body_ratio, 4) >=
-  #               quantile(body_ratio, (1 - ob_quant), na.rm = TRUE) &
-  #             log(
-  #               pmax(close, .Machine$double.xmin) /
-  #                 pmax(shift(open, 4), .Machine$double.xmin)
-  #             ) *
-  #               100 <=
-  #               (quantile(abs(body_return), ob_quant, na.rm = TRUE) * -1),
-  #           shift(high, 4),
-  #           NA_real_
-  #         )
-  #       ),
-  #       by = .(asset_class, ticker)
-  #     ]
-  #
-  #     # Assign IDs using cumsum
-  #     dt[
-  #       !is.na(bull_ob_top),
-  #       `:=`(
-  #         bull_ob_id = seq_len(.N)
-  #       ),
-  #       by = .(asset_class, ticker)
-  #     ][
-  #       !is.na(bear_ob_bot),
-  #       `:=`(
-  #         bear_ob_id = seq_len(.N)
-  #       ),
-  #       by = .(asset_class, ticker)
-  #     ]
-  #
-  #     log_info(
-  #       paste0(
-  #         "Completed computing ",
-  #         time_frame,
-  #         " order blocks registry successfully"
-  #       )
-  #     )
-  #
-  #     dt
-  #   },
-  #   error = function(e) {
-  #     log_error(paste0(
-  #       "Error in computing ",
-  #       time_frame,
-  #       "order blocks registry: ",
-  #       e$message
-  #     ))
-  #     stop(e)
-  #   }
-  # )
-
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   # 5. ORDER BLOCKS (OB with IDs) ---
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -2254,10 +2137,6 @@ institutional_mapping <- function(dt, engine_config) {
         "h1" = dt[, max(date_time)] + weeks(13),
       )
 
-      # if (is.null(max_date) || length(max_date) == 0L) {
-      #   max_date <- dt[, max(date_time)] + weeks(13)
-      # }
-
       # Pre-sort both tables by date to ensure perfect chronological
       # order inside C++
       setorder(get(registry), asset_class, ticker, formed_at)
@@ -2296,74 +2175,21 @@ institutional_mapping <- function(dt, engine_config) {
         by = .(asset_class, ticker)
       ]
 
-      # Re-apply original class format if your dates use POSIXct or
-      # Date structures (Optional: uncomment if your raw data dates are classes,
-      # not raw integers)
-      # date_class <- class(dt$join_date)
-      if (time_frame %in% c("h4", "h1")) {
-        get(registry)[, `:=`(
-          invalidated_at = as.POSIXct(invalidated_at, tz = "UTC"),
-          mit_swing_at = as.POSIXct(mit_swing_at, tz = "UTC"),
-          mit_zone_prox_at = as.POSIXct(mit_zone_prox_at, tz = "UTC"),
-          mit_zone_dist_at = as.POSIXct(mit_zone_dist_at, tz = "UTC")
-        )]
-      } else if (time_frame == "daily") {
-        get(registry)[, `:=`(
-          invalidated_at = (as.POSIXct(invalidated_at, tz = "UTC") +
-            hours(23) +
-            minutes(59)),
-          mit_swing_at = (as.POSIXct(mit_swing_at, tz = "UTC") +
-            hours(23) +
-            minutes(59)),
-          mit_zone_prox_at = (as.POSIXct(mit_zone_prox_at, tz = "UTC") +
-            hours(23) +
-            minutes(59)),
-          mit_zone_dist_at = (as.POSIXct(mit_zone_dist_at, tz = "UTC") +
-            hours(23) +
-            minutes(59))
-        )]
-      } else {
-        get(registry)[, `:=`(
-          invalidated_at = (as.POSIXct(invalidated_at, tz = "UTC") +
-            days(4) +
-            hours(23) +
-            minutes(59)),
-          mit_swing_at = (as.POSIXct(mit_swing_at, tz = "UTC") +
-            days(4) +
-            hours(23) +
-            minutes(59)),
-          mit_zone_prox_at = (as.POSIXct(mit_zone_prox_at, tz = "UTC") +
-            days(4) +
-            hours(23) +
-            minutes(59)),
-          mit_zone_dist_at = (as.POSIXct(mit_zone_dist_at, tz = "UTC") +
-            days(4) +
-            hours(23) +
-            minutes(59))
-        )]
-      }
-
-      # if (time_frame == "daily") {
-      #   get(registry)[, `:=`(
-      #     invalidated_at = (invalidated_at + hours(23) + minutes(59)),
-      #     mit_swing_at = (mit_swing_at + hours(23) + minutes(59)),
-      #     mit_zone_prox_at = (mit_zone_prox_at + hours(23) + minutes(59)),
-      #     mit_zone_dist_at = (mit_zone_dist_at + hours(23) + minutes(59))
-      #   )]
-      # } else if (time_frame == "weekly") {
-      #   get(registry)[, `:=`(
-      #     invalidated_at = (invalidated_at + days(4) + hours(23) + minutes(59)),
-      #     mit_swing_at = (mit_swing_at + days(4) + hours(23) + minutes(59)),
-      #     mit_zone_prox_at = (mit_zone_prox_at +
-      #       days(4) +
-      #       hours(23) +
-      #       minutes(59)),
-      #     mit_zone_dist_at = (mit_zone_dist_at +
-      #       days(4) +
-      #       hours(23) +
-      #       minutes(59))
-      #   )]
-      # }
+      # Move every registry time to the CLOSE of its bar, so nothing is treated
+      # as known before its bar has finished:
+      #   h4 / h1 -> already close times
+      #   daily   -> + 23:59
+      #   weekly  -> + 4 days 23:59 (Friday 23:59)
+      # formed_at is moved too: a zone or a swing is only known when its bar
+      # closes. (The C++ above has already used the raw bar start stamps,
+      # which is right for its "bars after the formation bar" scan.)
+      get(registry)[, `:=`(
+        formed_at = to_bar_close(formed_at, time_frame),
+        invalidated_at = to_bar_close(invalidated_at, time_frame),
+        mit_swing_at = to_bar_close(mit_swing_at, time_frame),
+        mit_zone_prox_at = to_bar_close(mit_zone_prox_at, time_frame),
+        mit_zone_dist_at = to_bar_close(mit_zone_dist_at, time_frame)
+      )]
 
       get(registry)[, `:=`(
         invalidated_at = fifelse(
