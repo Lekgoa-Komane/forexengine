@@ -4,16 +4,16 @@
 \alias{compute_reversal_watch}
 \title{Compute Stage 1 Reversal Watch}
 \usage{
-compute_reversal_watch(weekly_mutated, daily_mutated, h4_mutated, h1_mutated)
+compute_reversal_watch(weekly_smc, daily_smc, h4_smc, h1_smc)
 }
 \arguments{
-\item{weekly_mutated}{List from \code{institutional_mapping()} for weekly data.}
+\item{weekly_smc}{List from \code{institutional_mapping()} for weekly data.}
 
-\item{daily_mutated}{List from \code{institutional_mapping()} for daily data.}
+\item{daily_smc}{List from \code{institutional_mapping()} for daily data.}
 
-\item{h4_mutated}{List from \code{institutional_mapping()} for H4 data.}
+\item{h4_smc}{List from \code{institutional_mapping()} for H4 data.}
 
-\item{h1_mutated}{List from \code{institutional_mapping()} for H1 data.}
+\item{h1_smc}{List from \code{institutional_mapping()} for H1 data.}
 }
 \value{
 A data.table with swing point, zone, H1 CHoCH, and confluence string.

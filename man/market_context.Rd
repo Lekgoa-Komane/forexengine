@@ -5,26 +5,26 @@
 \title{Combine multi-timeframe institutional analysis and compute market context}
 \usage{
 market_context(
-  weekly_mutate,
-  daily_mutate,
-  h4_mutate,
-  h1_mutate,
+  weekly_smc,
+  daily_smc,
+  h4_smc,
+  h1_smc,
   reversal_watch,
   engine_config
 )
 }
 \arguments{
-\item{weekly_mutate}{List returned by \code{institutional_mapping()} for weekly
+\item{weekly_smc}{List returned by \code{institutional_mapping()} for weekly
 data. Must contain \code{weekly_data}, \code{weekly_registry}, and
 \code{weekly_dol_table}.}
 
-\item{daily_mutate}{List for daily data with \code{daily_data},
+\item{daily_smc}{List for daily data with \code{daily_data},
 \code{daily_registry}, \code{daily_dol_table}.}
 
-\item{h4_mutate}{List for H4 data with \code{h4_data}, \code{h4_registry},
+\item{h4_smc}{List for H4 data with \code{h4_data}, \code{h4_registry},
 \code{h4_dol_table}.}
 
-\item{h1_mutate}{List for H1 data with \code{h1_data}, \code{h1_registry},
+\item{h1_smc}{List for H1 data with \code{h1_data}, \code{h1_registry},
 \code{h1_dol_table}.}
 
 \item{reversal_watch}{A list containing weekly and daily reversal watch tables
@@ -50,10 +50,10 @@ levels, and produces an execution table with candidate trades.
 \dontrun{
 engine_config <- load_engine_config()
 context <- market_context(
-  weekly_mutate = weekly_mutate,
-  daily_mutate = daily_mutate,
-  h4_mutate = h4_mutate,
-  h1_mutate = h1_mutate,
+  weekly_smc = weekly_smc,
+  daily_smc = daily_smc,
+  h4_smc = h4_smc,
+  h1_smc = h1_smc,
   reversal_watch = reversal_watch,
   engine_config = engine_config
 )
