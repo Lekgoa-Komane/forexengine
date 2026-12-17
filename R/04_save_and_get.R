@@ -202,8 +202,8 @@ save_result <- function(dt, table, engine_config) {
 #' date window is left to the chart, so you can scroll back and still see
 #' every zone and level.
 #'
-#' @param table One table name from the engine_config: "registry", "bos_choch" or
-#'   "reversal_watch".
+#' @param table One table name from the engine_config: "registry", "bos_choch",
+#'   "reversal_watch", "reversal_alarms" or "reversal_missed".
 #' @param timeframe One timeframe key from the engine_config, for example "weekly",
 #'   "daily", "h4" or "h1".
 #' @param ticker Optional. One or more tickers, for example "eurusd".

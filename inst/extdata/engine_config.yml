@@ -20,7 +20,8 @@ paths:
   # Forexengine output data path & SQLite database path
   forexengine:
     output_base: "/run/media/lekgoa/Book 3/Trading/Datasets/forexengine"
-    table_names: ["registry", "bos_choch", "reversal_watch"]
+    table_names: ["registry", "bos_choch", "reversal_watch",
+                  "reversal_alarms", "reversal_missed"]
     db_dir: "/run/media/lekgoa/Book 3/Trading/Datasets/forexengine/Databases"
 
   frequency_folders:

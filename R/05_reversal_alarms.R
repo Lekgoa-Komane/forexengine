@@ -1098,9 +1098,13 @@ compute_reversal_alarms <- function(
     use.names = TRUE
   )
 
+  # Alarms are H1 swings, so they are saved under the h1 timeframe
+  alarms[, timeframe := "h1"]
+
   wanted <- c(
     "ticker",
     "asset_class",
+    "timeframe",
     "swing_time",
     "confirm_time",
     "swing_type",

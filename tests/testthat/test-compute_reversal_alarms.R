@@ -119,23 +119,23 @@ make_story <- function(
   daily_swings = df(period = 2, type = "high", price = 1.1105)
 ) {
   list(
-    weekly_mutated = list(
+    weekly_smc = list(
       weekly_data = make_period_data("weekly"),
       weekly_registry = make_registry()
     ),
-    daily_mutated = list(
+    daily_smc = list(
       daily_data = make_period_data("daily", swings = daily_swings),
       daily_registry = make_registry("bear_ob")
     ),
-    h1_mutated = list(h1_data = make_h1_data())
+    h1_smc = list(h1_data = make_h1_data())
   )
 }
 
 run_story <- function(story) {
   compute_reversal_alarms(
-    story$weekly_mutated,
-    story$daily_mutated,
-    story$h1_mutated,
+    story$weekly_smc,
+    story$daily_smc,
+    story$h1_smc,
     weekly_lookback = LB,
     daily_lookback = LB
   )
@@ -217,7 +217,7 @@ test_that("changing every price after the ready time does not change the alarm",
   base <- run_story(make_story())$alarms
 
   story <- make_story()
-  story$h1_mutated$h1_data <- make_h1_data(make_later())
+  story$h1_smc$h1_data <- make_h1_data(make_later())
   changed <- run_story(story)$alarms
 
   expect_equal(decision(changed[swing_time == hr(30)]), decision(base))
@@ -225,10 +225,10 @@ test_that("changing every price after the ready time does not change the alarm",
 
 test_that("cutting all data after the ready time gives the same alarm", {
   story <- make_story()
-  story$h1_mutated$h1_data <- make_h1_data(make_later())
+  story$h1_smc$h1_data <- make_h1_data(make_later())
   full <- run_story(story)$alarms
 
-  story$h1_mutated$h1_data <- story$h1_mutated$h1_data[date_time <= hr(50)]
+  story$h1_smc$h1_data <- story$h1_smc$h1_data[date_time <= hr(50)]
   cut <- run_story(story)$alarms
 
   expect_equal(decision(cut), decision(full[swing_time == hr(30)]))
@@ -239,7 +239,7 @@ test_that("a zone break after the CHoCH does not change when the alarm was ready
 
   story <- make_story()
   # the zone breaks at hour 60, after the CHoCH at hour 50
-  story$daily_mutated$daily_registry[, invalidated_at := hr(60)]
+  story$daily_smc$daily_registry[, invalidated_at := hr(60)]
   changed <- run_story(story)$alarms
 
   expect_equal(decision(changed), decision(base))
@@ -248,7 +248,7 @@ test_that("a zone break after the CHoCH does not change when the alarm was ready
 test_that("a zone break before the CHoCH stops the alarm from getting ready", {
   story <- make_story()
   # the zone breaks at hour 40, before the CHoCH at hour 50
-  story$daily_mutated$daily_registry[, invalidated_at := hr(40)]
+  story$daily_smc$daily_registry[, invalidated_at := hr(40)]
   a <- run_story(story)$alarms
 
   expect_equal(a$aggressive_close_time, hr(35))
@@ -291,4 +291,11 @@ test_that("restrict_to_h1_era drops bars that end before the H1 history starts",
   # day 3 runs from hour 48 to 71:59 and still holds hour 60
   expect_equal(min(res$date_time), dy(3))
   expect_equal(nrow(res), 6L)
+})
+
+test_that("alarms carry timeframe h1 so they can be saved", {
+  a <- run_story(make_story())$alarms
+
+  expect_equal(a$timeframe, "h1")
+  expect_equal(names(a)[1:3], c("ticker", "asset_class", "timeframe"))
 })
