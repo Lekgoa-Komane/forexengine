@@ -3,7 +3,6 @@
 export(backtest_analysis)
 export(build_result_path)
 export(compute_reversal_alarms)
-export(compute_reversal_watch)
 export(connect_journal_db)
 export(get_journal_trades)
 export(get_paper_trades)

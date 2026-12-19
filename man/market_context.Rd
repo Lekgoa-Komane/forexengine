@@ -4,14 +4,7 @@
 \alias{market_context}
 \title{Combine multi-timeframe institutional analysis and compute market context}
 \usage{
-market_context(
-  weekly_smc,
-  daily_smc,
-  h4_smc,
-  h1_smc,
-  reversal_watch,
-  engine_config
-)
+market_context(weekly_smc, daily_smc, h4_smc, h1_smc, engine_config)
 }
 \arguments{
 \item{weekly_smc}{List returned by \code{institutional_mapping()} for weekly
@@ -26,9 +19,6 @@ data. Must contain \code{weekly_data}, \code{weekly_registry}, and
 
 \item{h1_smc}{List for H1 data with \code{h1_data}, \code{h1_registry},
 \code{h1_dol_table}.}
-
-\item{reversal_watch}{A list containing weekly and daily reversal watch tables
-produced by \code{compute_reversal_watch()}.}
 
 \item{engine_config}{A validated configuration list from \code{load_engine_config()}.}
 }
@@ -54,7 +44,6 @@ context <- market_context(
   daily_smc = daily_smc,
   h4_smc = h4_smc,
   h1_smc = h1_smc,
-  reversal_watch = reversal_watch,
   engine_config = engine_config
 )
 head(context$exec_data)

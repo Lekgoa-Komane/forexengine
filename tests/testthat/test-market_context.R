@@ -366,55 +366,6 @@ make_smc_bundle <- function(
   out
 }
 
-# -------- reversal watch stub ----------------------------------------------
-
-empty_reversal_watch <- function() {
-  list(
-    weekly_final_dt = data.table(
-      ticker = character(0),
-      asset_class = character(0),
-      timeframe = character(0),
-      swing_time = as.POSIXct(character(0)),
-      swing_type = character(0),
-      swing_price = numeric(0),
-      setup_type = character(0),
-      zone_timeframes = character(0),
-      zone_types = character(0),
-      zone_bot = numeric(0),
-      zone_top = numeric(0),
-      aggressive_close_time = as.POSIXct(character(0)),
-      aggressive_close_price = numeric(0),
-      h1_choch_time = as.POSIXct(character(0)),
-      h1_choch_price = numeric(0),
-      h1_choch_dir = character(0),
-      confluence = character(0),
-      first_h1_opposite_time = as.POSIXct(character(0)),
-      first_h1_opposite_price = numeric(0)
-    ),
-    daily_final_dt = data.table(
-      ticker = character(0),
-      asset_class = character(0),
-      timeframe = character(0),
-      swing_time = as.POSIXct(character(0)),
-      swing_type = character(0),
-      swing_price = numeric(0),
-      setup_type = character(0),
-      zone_timeframes = character(0),
-      zone_types = character(0),
-      zone_bot = numeric(0),
-      zone_top = numeric(0),
-      aggressive_close_time = as.POSIXct(character(0)),
-      aggressive_close_price = numeric(0),
-      h1_choch_time = as.POSIXct(character(0)),
-      h1_choch_price = numeric(0),
-      h1_choch_dir = character(0),
-      confluence = character(0),
-      first_h1_opposite_time = as.POSIXct(character(0)),
-      first_h1_opposite_price = numeric(0)
-    )
-  )
-}
-
 # ============================================================================
 # FIXTURE
 # ============================================================================
@@ -498,8 +449,7 @@ build_fixture <- function() {
     weekly_smc = merge_bundles("wk"),
     daily_smc = merge_bundles("dy"),
     h4_smc = merge_bundles("h4"),
-    h1_smc = merge_bundles("h1"),
-    reversal_watch = empty_reversal_watch()
+    h1_smc = merge_bundles("h1")
   )
 }
 
@@ -516,7 +466,6 @@ test_that("market_context() returns h1_data + exec_data with expected schema", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
 
@@ -604,7 +553,6 @@ test_that("trend_context fires for aligned and non-aligned HTF bias", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
 
@@ -622,7 +570,6 @@ test_that("pullback_context lives in exec_data and only holds valid labels", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
   # pullback_context is an exec_data column, not an h1_data column.
@@ -641,7 +588,6 @@ test_that("trade_context respects kill_zone and pullback alignment", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
   expect_s3_class(res$exec_data, "data.table")
@@ -661,7 +607,6 @@ test_that("weekly + daily + h4 DOL columns populate without error", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
   ed <- res$exec_data
@@ -683,7 +628,6 @@ test_that("entry_price / sl_price populate for surviving candidates", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
   ed <- res$exec_data
@@ -707,7 +651,6 @@ test_that("signal_score is 1..4 and confluence is a character", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
   ed <- res$exec_data
@@ -730,7 +673,6 @@ test_that("audcad (no higher-TF zones) hits H1-only confluence fallback", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
   aud <- res$exec_data[ticker == "audcad"]
@@ -753,7 +695,6 @@ test_that("validation rejects non-data.table input", {
       daily_smc = fx$daily_smc,
       h4_smc = fx$h4_smc,
       h1_smc = fx$h1_smc,
-      reversal_watch = fx$reversal_watch,
       engine_config = cfg
     ),
     "All inputs must be data.tables"
@@ -771,7 +712,6 @@ test_that("validation rejects missing required prefixed columns", {
       daily_smc = fx$daily_smc,
       h4_smc = fx$h4_smc,
       h1_smc = fx$h1_smc,
-      reversal_watch = fx$reversal_watch,
       engine_config = cfg
     ),
     "Missing column"
@@ -789,7 +729,6 @@ test_that("validation rejects missing sweep_type on any timeframe", {
       daily_smc = fx$daily_smc,
       h4_smc = fx$h4_smc,
       h1_smc = fx$h1_smc,
-      reversal_watch = fx$reversal_watch,
       engine_config = cfg
     ),
     "Missing column"
@@ -815,7 +754,6 @@ test_that("buffer_pipette missing at BOTH config paths still succeeds (fallback)
         daily_smc = fx$daily_smc,
         h4_smc = fx$h4_smc,
         h1_smc = fx$h1_smc,
-        reversal_watch = fx$reversal_watch,
         engine_config = cfg
       )
     )
@@ -832,7 +770,6 @@ test_that("duplicate exec rows are removed (ticker + entry_dol)", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   )
   ed <- res$exec_data
@@ -851,8 +788,8 @@ test_that("duplicate exec rows are removed (ticker + entry_dol)", {
 # fires only when the ticker has zero matching target rows. build_fixture()
 # populates every label, so we strip one ticker's targets to reach it.
 #
-# market_context has no equivalent of compute_reversal_watch's stopifnot gate
-# before these blocks, so the poisons below reach the target code directly.
+# market_context has no stopifnot gate before these blocks, so the poisons
+# below reach the target code directly.
 
 # Helper: keep rows whose label matches a regex; drop the rest, per ticker.
 strip_dol <- function(dt, ticker_to_strip, keep_labels_regex) {
@@ -874,7 +811,6 @@ test_that("weekly DOL else-branch fires when resistance_table is empty for eurus
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
 
@@ -902,7 +838,6 @@ test_that("weekly DOL else-branch fires when support_table is empty for eurusd",
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
 
@@ -930,7 +865,6 @@ test_that("daily DOL else-branch fires when resistance_table is empty for gbpjpy
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
 
@@ -958,7 +892,6 @@ test_that("daily DOL else-branch fires when support_table is empty for gbpjpy", 
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
 
@@ -981,7 +914,6 @@ test_that("daily DOT else-branch fires when both target tables are empty", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
 
@@ -1006,7 +938,6 @@ test_that("h4 DOT else-branch fires when h4 target table is empty", {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
 
@@ -1052,7 +983,6 @@ test_that("stage-1 handler fires when h1_data cannot be keyed", {
       daily_smc = fx$daily_smc,
       h4_smc = fx$h4_smc,
       h1_smc = fx$h1_smc,
-      reversal_watch = fx$reversal_watch,
       engine_config = cfg
     )),
     regexp = "data.table|setkey|All inputs|Error"
@@ -1078,7 +1008,6 @@ test_that("stage-12 h1-selection handler fires when h1_trend_state is missing", 
       daily_smc = fx$daily_smc,
       h4_smc = fx$h4_smc,
       h1_smc = fx$h1_smc,
-      reversal_watch = fx$reversal_watch,
       engine_config = cfg
     )),
     regexp = "h1|trend_state|column|required|not found|Error"
@@ -1097,7 +1026,6 @@ test_that("tail handler fires when h1_data loses pip_conv at output time", {
       daily_smc = fx$daily_smc,
       h4_smc = fx$h4_smc,
       h1_smc = fx$h1_smc,
-      reversal_watch = fx$reversal_watch,
       engine_config = cfg
     )),
     regexp = "pip|column|required|not found|Error"
@@ -1125,7 +1053,6 @@ run_market_context <- function(fx, cfg) {
     daily_smc = fx$daily_smc,
     h4_smc = fx$h4_smc,
     h1_smc = fx$h1_smc,
-    reversal_watch = fx$reversal_watch,
     engine_config = cfg
   ))
 }
