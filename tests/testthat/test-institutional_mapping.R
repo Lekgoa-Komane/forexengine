@@ -88,25 +88,6 @@ make_flat_input <- function(time_frame = "h1", n_bars = 60L) {
   )
 }
 
-# The real function needs a rolling window and a minimum number of bars.
-# These toy series are short, so use a window longer than any test and a
-# minimum of one bar. That gives a plain quantile of the bars seen so far.
-run_machine <- function(
-  bars,
-  choch_quant = 0.5,
-  vol_window = 20L,
-  vol_min_obs = 1L,
-  dbg_bars = NULL
-) {
-  compute_dynamic_bos_choch(
-    bars,
-    choch_quant = choch_quant,
-    vol_window = vol_window,
-    vol_min_obs = vol_min_obs,
-    dbg_bars = dbg_bars
-  )
-}
-
 run_mapping <- function(dt, config) institutional_mapping(dt, config)
 
 # ============================================================================
@@ -341,7 +322,7 @@ test_that("row count and key columns are preserved in *_data", {
   expect_true(all(res$h1_data$timeframe == "h1"))
 })
 
-test_that("trend_state only contains bullish/bearish/NA", {
+test_that("trend_state only contains bullish/bearish/range/NA", {
   config <- make_valid_engine_config()
   dt <- make_mapping_input(time_frame = "h1")
 
@@ -351,7 +332,7 @@ test_that("trend_state only contains bullish/bearish/NA", {
 
   expect_true(all(
     unique(res$h1_data[[st_col]]) %in%
-      c("bullish", "bearish", NA_character_)
+      c("bullish", "bearish", "range", NA_character_)
   ))
 })
 
@@ -366,7 +347,13 @@ test_that("choch_type and bos_type only use documented labels", {
   if (length(ct) > 0) {
     expect_true(all(
       unique(res$h1_data[[ct]]) %in%
-        c("no_choch", "bull_choch", "bear_choch")
+        c(
+          "no_choch",
+          "bull_choch",
+          "bear_choch",
+          "bull_range_choch",
+          "bear_range_choch"
+        )
     ))
   }
   if (length(bt) > 0) {
@@ -855,142 +842,10 @@ test_that("large-ish input completes in reasonable time", {
 })
 
 # ============================================================================
-# 15. compute_dynamic_bos_choch
+# 15. compute_trend_structure
 # ============================================================================
-
-test_that("compute_dynamic_bos_choch emits range breakout labels", {
-  n <- 31L # match the longest vector
-
-  dt <- data.table(
-    high = c(rep(1.2000, 10), 1.2020, rep(1.2010, 20)), # 31
-    low = c(rep(1.1900, 10), 1.1980, rep(1.1990, 20)), # 31
-    close = c(rep(1.1950, 10), 1.2000, 1.2000, rep(1.2100, 9), rep(1.2000, 10)), # 31
-    swing_high = c(rep(NA_real_, 10), 1.2015, rep(NA_real_, 20)), # 31
-    swing_low = c(rep(NA_real_, 10), NA_real_, rep(NA_real_, 20)), # 31
-    bias = c(rep(NA_character_, 10), rep("range", 21)), # 31
-    volatility = rep(0.1, n) # 31
-  )
-
-  out <- run_machine(dt, choch_quant = 0.1)
-
-  expect_true(any(out$bos_type %in% c("bull_range_bos", "bear_range_bos")))
-})
-
-test_that("compute_dynamic_bos_choch logs diagnostic output when dbg_bars set", {
-  n <- 20L
-  dt <- data.table(
-    high = rep(1.2, n),
-    low = rep(1.19, n),
-    close = rep(1.195, n),
-    swing_high = rep(NA_real_, n),
-    swing_low = rep(NA_real_, n),
-    bias = rep("bullish", n),
-    volatility = rep(0.1, n)
-  )
-
-  expect_output(
-    run_machine(dt, choch_quant = 0.618, dbg_bars = c(5L, 10L)),
-    "bar"
-  )
-})
-
-test_that("range mode seeds range_hi/lo then fires bull_range_bos", {
-  n <- 20L
-  dt <- data.table(
-    high = c(rep(1.2000, 5), 1.2010, 1.2020, rep(1.2010, 13)),
-    low = c(rep(1.1900, 5), 1.1980, 1.1970, rep(1.1990, 13)),
-    close = c(rep(1.1950, 5), 1.2000, 1.2050, rep(1.2000, 13)),
-    swing_high = c(rep(NA_real_, 5), 1.2015, rep(NA_real_, 14)),
-    swing_low = c(rep(NA_real_, 5), NA_real_, 1.1905, rep(NA_real_, 13)),
-    bias = c(rep(NA_character_, 3), rep("range", 4), rep("range", 13)),
-    volatility = rep(0.1, n)
-  )
-  out <- run_machine(dt, choch_quant = 0.1)
-  expect_true("bull_range_bos" %in% out$bos_type)
-  expect_equal(
-    out$choch_level[which(out$bos_type == "bull_range_bos")][1],
-    out$choch_level[which(out$bos_type == "bull_range_bos")][1]
-  )
-})
-
-test_that("range mode fires bear_range_bos on downside breakout", {
-  n <- 20L
-  dt <- data.table(
-    high = c(rep(1.2000, 5), 1.2010, 1.2000, rep(1.1990, 13)),
-    low = c(rep(1.1900, 5), 1.1890, 1.1800, rep(1.1850, 13)),
-    close = c(rep(1.1950, 5), 1.1900, 1.1750, rep(1.1900, 13)),
-    swing_high = c(rep(NA_real_, 5), 1.2015, rep(NA_real_, 14)),
-    swing_low = c(rep(NA_real_, 5), NA_real_, 1.1905, rep(NA_real_, 13)),
-    bias = c(rep(NA_character_, 3), rep("range", 17)),
-    volatility = rep(0.1, n)
-  )
-  out <- run_machine(dt, choch_quant = 0.1)
-  expect_true("bear_range_bos" %in% out$bos_type)
-})
-
-test_that("choch_level default: range mode picks range_hi then range_lo", {
-  n <- 12L
-  dt <- data.table(
-    high = rep(1.2000, n),
-    low = rep(1.1900, n),
-    close = rep(1.1950, n),
-    swing_high = c(NA, 1.2010, rep(NA_real_, n - 2L)), # range_hi exists
-    swing_low = c(NA, NA, 1.1890, rep(NA_real_, n - 3L)),
-    bias = rep("range", n),
-    volatility = rep(0.1, n)
-  )
-  out <- run_machine(dt, choch_quant = 0.9)
-  # On a quiet bar in range mode, choch_level should equal range_hi
-  expect_equal(out$choch_level[5], 1.2010)
-})
-
-test_that("choch_level default: bullish trend uses active_dn", {
-  n <- 12L
-  dt <- data.table(
-    high = rep(1.2000, n),
-    low = rep(1.1900, n),
-    close = rep(1.1950, n),
-    swing_high = c(NA, 1.2010, rep(NA_real_, n - 2L)),
-    swing_low = c(NA, NA, 1.1890, rep(NA_real_, n - 3L)),
-    bias = rep("bullish", n),
-    volatility = rep(0.1, n)
-  )
-  out <- run_machine(dt, choch_quant = 0.9)
-  expect_equal(out$choch_level[5], 1.1890) # active_dn
-})
-
-test_that("choch_level default: bearish trend uses active_up", {
-  n <- 12L
-  dt <- data.table(
-    high = rep(1.2000, n),
-    low = rep(1.1900, n),
-    close = rep(1.1950, n),
-    swing_high = c(NA, 1.2010, rep(NA_real_, n - 2L)),
-    swing_low = c(NA, NA, 1.1890, rep(NA_real_, n - 3L)),
-    bias = rep("bearish", n),
-    volatility = rep(0.1, n)
-  )
-  out <- run_machine(dt, choch_quant = 0.9)
-  # bar 5 is quiet; mode == "trend", trend_state == "bearish"
-  # -> default choch_level = active_up (the last confirmed swing high)
-  expect_equal(out$choch_level[5], 1.2010)
-})
-
-test_that("choch_level default: range mode falls back to range_lo when range_hi is NA", {
-  n <- 12L
-  dt <- data.table(
-    high = rep(1.2000, n),
-    low = rep(1.1900, n),
-    close = rep(1.1950, n),
-    swing_high = rep(NA_real_, n), # no swing high yet
-    swing_low = c(NA, NA, 1.1890, rep(NA_real_, n - 3L)),
-    bias = rep("range", n),
-    volatility = rep(0.1, n)
-  )
-  out <- run_machine(dt, choch_quant = 0.9)
-  # range_hi is NA (no swing_high seen), so the range branch must fall to range_lo
-  expect_equal(out$choch_level[5], 1.1890)
-})
+# The tests for the BOS / CHoCH / range walk now live in
+# tests/testthat/test-trend_structure.R.
 
 # ==============================================================================
 # INSTITUTIONAL_MAPPING ERROR-HANDLER COVERAGE

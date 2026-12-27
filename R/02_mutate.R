@@ -284,118 +284,11 @@ is_swing_peak <- function(x, w, get_min = FALSE) {
 }
 
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-# SWING BIAS (backward-looking only)
-# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-#
-# Works on ONE ticker's swings, in time order (one row per swing, after the
-# dedup, so highs and lows alternate). For each swing it says what the market
-# looks like AS OF that swing, using only that swing and the ones before it.
-#
-# Inputs (all the same length, one value per swing)
-#   swing_type : "high" or "low"
-#   structure  : "HH", "LH", "LL" or "HL"  (NA for the first swings)
-#   sw_gap     : % move versus the previous swing of the same type (log * 100)
-#
-# Rules (the first one that matches wins)
-#   bullish : a higher high (HH) whose move is BIG
-#   bearish : a lower low (LL) whose move is BIG
-#   range   : this swing and the two before it are all QUIET
-#   NA      : no rule fired. The caller carries the last bias forward.
-#
-# BIG and QUIET come from the moves seen BEFORE this swing:
-#   q_pos : the `q_bot` quantile of earlier HH moves (a move of at least this
-#           much up is BIG)
-#   q_neg : the `q_top` quantile of earlier LL moves (a move of at least this
-#           much down is BIG)
-#   QUIET : strictly between q_neg and q_pos
-# Until `min_obs` earlier HH moves AND `min_obs` earlier LL moves exist, the
-# thresholds are NA and no rule can fire.
-
-#' @noRd
-expanding_quantile <- function(x, p, min_obs) {
-  n <- length(x)
-  out <- rep(NA_real_, n)
-  seen <- numeric(n)
-  n_seen <- 0L
-  for (i in seq_len(n)) {
-    # the threshold for swing i uses only the values from swings BEFORE i
-    if (n_seen >= min_obs) {
-      out[i] <- stats::quantile(
-        seen[seq_len(n_seen)],
-        probs = p,
-        names = FALSE,
-        type = 7
-      )
-    }
-    if (!is.na(x[i])) {
-      n_seen <- n_seen + 1L
-      seen[n_seen] <- x[i]
-    }
-  }
-  out
-}
-
-#' @noRd
-compute_swing_bias <- function(
-  swing_type,
-  structure,
-  sw_gap,
-  q_bot,
-  q_top,
-  min_obs
-) {
-  n <- length(sw_gap)
-  out <- rep(NA_character_, n)
-  if (n == 0L) {
-    return(out)
-  }
-
-  pos_moves <- ifelse(
-    swing_type == "high" & !is.na(sw_gap) & sw_gap > 0,
-    sw_gap,
-    NA_real_
-  )
-  neg_moves <- ifelse(
-    swing_type == "low" & !is.na(sw_gap) & sw_gap < 0,
-    sw_gap,
-    NA_real_
-  )
-
-  q_pos <- expanding_quantile(pos_moves, q_bot, min_obs)
-  q_neg <- expanding_quantile(neg_moves, q_top, min_obs)
-
-  quiet <- function(x) {
-    !is.na(x) & !is.na(q_pos) & !is.na(q_neg) & x > q_neg & x < q_pos
-  }
-
-  is_range <- quiet(sw_gap) &
-    quiet(data.table::shift(sw_gap, 1L)) &
-    quiet(data.table::shift(sw_gap, 2L))
-  is_bear <- !is.na(structure) &
-    structure == "LL" &
-    !is.na(sw_gap) &
-    !is.na(q_neg) &
-    sw_gap <= q_neg
-  is_bull <- !is.na(structure) &
-    structure == "HH" &
-    !is.na(sw_gap) &
-    !is.na(q_pos) &
-    sw_gap >= q_pos
-
-  # the three rules cannot overlap, but assign weakest first to be safe
-  out[is_range] <- "range"
-  out[is_bear] <- "bearish"
-  out[is_bull] <- "bullish"
-  out
-}
-
-# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-# SWINGS + BIAS FOR ONE TIMEFRAME
+# SWINGS FOR ONE TIMEFRAME
 # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 #
 # Finds the swing highs/lows in ONE pass (flagged candles are ignored, not
-# deleted), removes duplicate swings, works out HH/LH/LL/HL and the bias of
-# each swing.
+# deleted), removes duplicate swings and works out HH/LH/LL/HL for each swing.
 #
 # Takes (nothing is changed on `dt`; it works on a copy)
 #   dt           : bar data with date_time, open, high, low, close,
@@ -403,22 +296,16 @@ compute_swing_bias <- function(
 #                  is_anomaly (TRUE/FALSE, made by flag_anomalies())
 #   time_frame   : "weekly", "daily", "h4" or "h1"
 #   lookback     : bars on each side that make a swing
-#   sw_quant_bot : lower quantile for BIG / QUIET moves (bias)
-#   sw_quant_top : upper quantile for BIG / QUIET moves (bias)
-#   sw_min_obs   : moves needed before bias can fire
 #
 # Gives back ONE data.table, one row per kept swing, with columns
 #   date_time, swing_high, swing_low, prev_sh, prev_sl, swing_price, sw_gap,
-#   swing_type, structure, bias, ticker, asset_class, swing_time, confirm_time
+#   swing_type, structure, ticker, asset_class, swing_time, confirm_time
 #
 #' @noRd
 compute_swings_and_bias <- function(
   dt,
   time_frame,
-  lookback,
-  sw_quant_bot,
-  sw_quant_top,
-  sw_min_obs
+  lookback
 ) {
   tryCatch(
     {
@@ -426,7 +313,7 @@ compute_swings_and_bias <- function(
         paste0(
           "Detecting ",
           time_frame,
-          " structural preliminary swings and bias ",
+          " structural preliminary swings ",
           "using a lookback period of ",
           lookback,
           " ",
@@ -741,51 +628,11 @@ compute_swings_and_bias <- function(
         }
       )
 
-      # Determine bias from swings seen so far (backward-looking only):
-      tryCatch(
-        {
-          log_info(paste0(
-            "starting the determination of ",
-            time_frame,
-            " bias based on the sequence of swings points"
-          ))
-
-          sw_pts[,
-            bias := compute_swing_bias(
-              swing_type,
-              structure,
-              sw_gap,
-              q_bot = sw_quant_bot,
-              q_top = sw_quant_top,
-              min_obs = sw_min_obs
-            ),
-            by = .(asset_class, ticker)
-          ]
-
-          log_info(paste0(
-            time_frame,
-            " bias determined successfully"
-          ))
-
-          sw_pts[]
-        },
-        error = function(e) {
-          log_error(paste0(
-            "Error in determining ",
-            time_frame,
-            " bias: ",
-            e$message
-          ))
-          stop(e)
-        }
-      )
-
       log_info(
         paste0(
           "Completed ",
           time_frame,
-          " structural preliminary swings and ",
-          "bias detection successfully."
+          " structural preliminary swings successfully."
         )
       )
 
@@ -799,7 +646,6 @@ compute_swings_and_bias <- function(
         "sw_gap",
         "swing_type",
         "structure",
-        "bias",
         "ticker",
         "asset_class",
         "swing_time", # <-- NEW: when the swing really happened
@@ -819,285 +665,6 @@ compute_swings_and_bias <- function(
       ))
       stop(e)
     }
-  )
-}
-
-# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-# DYNAMIC BOS / CHoCH STATE MACHINE  (corrected version)
-# >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-#
-# What changed (search for "FIX" in the code):
-#   FIX 1  A level that was already broken is never brought back to life
-#          (after trend -> range -> trend, or when a range starts).
-#   FIX 2  A range breakout now sets trend_state to the breakout direction,
-#          so the same move is not labelled a second time as a CHoCH.
-#   FIX 3  trend_state on a CHoCH / range-breakout bar now shows the NEW
-#          trend (it used to show the old one for one more bar).
-#   FIX 4  A new swing is any non-NA swing_high / swing_low. The old test
-#          (value different from the last swing) ignored a swing that had
-#          exactly the same price as the one before it.
-#
-# Everything else is the same as before:
-#   * Label rule uses trend_state (not bias[i]).
-#   * trend_state flips ONLY on a CHoCH (or a range breakout), never on a BOS.
-#   * A breach needs a CLOSE past the level by more than vol_thresh.
-#   * After a breach the level is cleared until a fresh swing confirms.
-
-compute_dynamic_bos_choch <- function(
-  dt,
-  choch_quant,
-  vol_window,
-  vol_min_obs,
-  dbg_bars = NULL
-) {
-  n <- nrow(dt)
-
-  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # Pre-allocated outputs
-  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  prev_sh_out <- rep(NA_real_, n)
-  prev_sl_out <- rep(NA_real_, n)
-  bull_lvl_out <- rep(NA_real_, n)
-  bear_lvl_out <- rep(NA_real_, n)
-  choch_lvl_out <- rep(NA_real_, n)
-  choch_typ_out <- rep("no_choch", n)
-  bos_typ_out <- rep("no_bos", n)
-  sweep_out <- rep(NA_character_, n)
-  trend_state_out <- rep(NA_character_, n)
-
-  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # Local bindings
-  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  hi <- dt$high
-  lo <- dt$low
-  cl <- dt$close
-  sh <- dt$swing_high
-  sl <- dt$swing_low
-  bias <- dt$bias
-  vol <- dt$volatility
-
-  vol_thresh <- roll::roll_quantile(
-    vol,
-    width = vol_window,
-    p = choch_quant,
-    min_obs = vol_min_obs
-  )
-
-  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # Running state
-  # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  last_sh <- NA_real_
-  last_sl <- NA_real_
-  active_up <- NA_real_
-  active_dn <- NA_real_
-  range_hi <- NA_real_
-  range_lo <- NA_real_
-  done_sh <- NA_real_ # FIX 1: last swing high that was already broken
-  done_sl <- NA_real_ # FIX 1: last swing low that was already broken
-  mode <- NA_character_ # "trend" | "range"
-  trend_state <- NA_character_ # "bullish" | "bearish"  (internal)
-
-  dbg <- !is.null(dbg_bars)
-
-  for (i in seq_len(n)) {
-    # --- 0. Seed trend_state from the first non-NA, non-range bias -----
-    if (
-      is.na(trend_state) &&
-        !is.na(bias[i]) &&
-        bias[i] %in% c("bullish", "bearish")
-    ) {
-      trend_state <- bias[i]
-    }
-
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    # 1. New swing confirmation
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    # FIX 4: swing_high / swing_low are NA except on the confirmation bar,
-    # so any non-NA value is a new swing (even if the price is equal).
-    new_sh <- !is.na(sh[i])
-    new_sl <- !is.na(sl[i])
-
-    if (new_sh) {
-      last_sh <- sh[i]
-      if (!is.na(mode) && mode == "trend") {
-        active_up <- sh[i]
-      } else if (!is.na(mode) && mode == "range") {
-        range_hi <- max(range_hi, sh[i], na.rm = TRUE)
-      }
-    }
-    if (new_sl) {
-      last_sl <- sl[i]
-      if (!is.na(mode) && mode == "trend") {
-        active_dn <- sl[i]
-      } else if (!is.na(mode) && mode == "range") {
-        range_lo <- min(range_lo, sl[i], na.rm = TRUE)
-      }
-    }
-
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    # 2. Mode transitions
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    new_mode <- if (is.na(bias[i])) {
-      NA_character_
-    } else if (bias[i] == "range") {
-      "range"
-    } else {
-      "trend"
-    }
-
-    if (!is.na(new_mode) && (is.na(mode) || new_mode != mode)) {
-      # FIX 1: only use a swing as a level if it has NOT already been broken
-      sh_open <- !is.na(last_sh) && (is.na(done_sh) || last_sh != done_sh)
-      sl_open <- !is.na(last_sl) && (is.na(done_sl) || last_sl != done_sl)
-
-      if (new_mode == "range") {
-        range_hi <- if (sh_open) last_sh else NA_real_
-        range_lo <- if (sl_open) last_sl else NA_real_
-      } else {
-        active_up <- if (sh_open) last_sh else NA_real_
-        active_dn <- if (sl_open) last_sl else NA_real_
-        range_hi <- NA_real_
-        range_lo <- NA_real_
-      }
-      mode <- new_mode
-    }
-
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    # 3. Snapshot per-bar state
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    prev_sh_out[i] <- last_sh
-    prev_sl_out[i] <- last_sl
-    bull_lvl_out[i] <- active_up
-    bear_lvl_out[i] <- active_dn
-    trend_state_out[i] <- trend_state
-
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    # 4. Optional diagnostic
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    if (dbg && i %in% dbg_bars) {
-      cat(sprintf(
-        "bar %5d  mode=%-5s bias=%-8s trend_state=%-8s  bull=%-10s bear=%-10s  cl=%-10s\n",
-        i,
-        ifelse(is.na(mode), "NA", mode),
-        ifelse(is.na(bias[i]), "NA", bias[i]),
-        ifelse(is.na(trend_state), "NA", trend_state),
-        ifelse(is.na(active_up), "NA", format(active_up, digits = 8)),
-        ifelse(is.na(active_dn), "NA", format(active_dn, digits = 8)),
-        format(cl[i], digits = 8)
-      ))
-    }
-
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    # 5. Liquidity sweep detection
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    if (!is.na(last_sh) && hi[i] > last_sh && cl[i] < last_sh) {
-      sweep_out[i] <- "bull_liq_sweep"
-    } else if (!is.na(last_sl) && lo[i] < last_sl && cl[i] > last_sl) {
-      sweep_out[i] <- "bear_liq_sweep"
-    }
-
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    # 6. Breach detection (trend mode)
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    if (!is.na(mode) && mode == "trend") {
-      # Bull-side breach
-      if (!is.na(active_up) && cl[i] > active_up) {
-        move <- log(cl[i] / active_up) * 100
-        if (!is.na(vol_thresh[i]) && move > vol_thresh[i]) {
-          if (!is.na(trend_state) && trend_state == "bearish") {
-            choch_typ_out[i] <- "bull_choch"
-            trend_state <- "bullish" # flip
-            trend_state_out[i] <- trend_state # FIX 3
-          } else {
-            bos_typ_out[i] <- "bull_bos"
-          }
-          choch_lvl_out[i] <- active_up
-          done_sh <- active_up # FIX 1: remember it is used up
-          active_up <- NA_real_
-          next
-        }
-      }
-
-      # Bear-side breach
-      if (!is.na(active_dn) && cl[i] < active_dn) {
-        move <- log(cl[i] / active_dn) * 100
-        if (!is.na(vol_thresh[i]) && move < -vol_thresh[i]) {
-          if (!is.na(trend_state) && trend_state == "bullish") {
-            choch_typ_out[i] <- "bear_choch"
-            trend_state <- "bearish" # flip
-            trend_state_out[i] <- trend_state # FIX 3
-          } else {
-            bos_typ_out[i] <- "bear_bos"
-          }
-          choch_lvl_out[i] <- active_dn
-          done_sl <- active_dn # FIX 1: remember it is used up
-          active_dn <- NA_real_
-          next
-        }
-      }
-    } else if (!is.na(mode) && mode == "range") {
-      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-      # 7. Breach detection (range mode)
-      # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-      # FIX 2: a range breakout sets trend_state to the breakout direction
-      # and marks every known swing as used. The next trend starts clean and
-      # the same move is not labelled again as a CHoCH.
-      if (!is.na(range_hi) && cl[i] > range_hi) {
-        move <- log(cl[i] / range_hi) * 100
-        if (!is.na(vol_thresh[i]) && move > vol_thresh[i]) {
-          bos_typ_out[i] <- "bull_range_bos"
-          choch_lvl_out[i] <- range_hi
-          trend_state <- "bullish"
-          trend_state_out[i] <- trend_state # FIX 3
-          done_sh <- last_sh
-          done_sl <- last_sl
-          range_hi <- NA_real_
-          range_lo <- NA_real_
-          next
-        }
-      }
-      if (!is.na(range_lo) && cl[i] < range_lo) {
-        move <- log(cl[i] / range_lo) * 100
-        if (!is.na(vol_thresh[i]) && move < -vol_thresh[i]) {
-          bos_typ_out[i] <- "bear_range_bos"
-          choch_lvl_out[i] <- range_lo
-          trend_state <- "bearish"
-          trend_state_out[i] <- trend_state # FIX 3
-          done_sh <- last_sh
-          done_sl <- last_sl
-          range_hi <- NA_real_
-          range_lo <- NA_real_
-          next
-        }
-      }
-    }
-
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    # 8. Default choch_level = reversal-side level for trend_state
-    # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-    if (is.na(choch_lvl_out[i])) {
-      if (!is.na(mode) && mode == "range") {
-        choch_lvl_out[i] <- if (!is.na(range_hi)) range_hi else range_lo
-      } else if (!is.na(trend_state) && trend_state == "bullish") {
-        choch_lvl_out[i] <- active_dn
-      } else if (!is.na(trend_state) && trend_state == "bearish") {
-        choch_lvl_out[i] <- active_up
-      } else {
-        choch_lvl_out[i] <- if (!is.na(active_up)) active_up else active_dn
-      }
-    }
-  }
-
-  list(
-    prev_sh = prev_sh_out,
-    prev_sl = prev_sl_out,
-    bull_level = bull_lvl_out,
-    bear_level = bear_lvl_out,
-    choch_level = choch_lvl_out,
-    choch_type = choch_typ_out,
-    bos_type = bos_typ_out,
-    sweep_type = sweep_out,
-    trend_state = trend_state_out
   )
 }
 
@@ -1287,6 +854,23 @@ institutional_mapping <- function(dt, engine_config) {
   # CHoCH constant
   choch_quant <- engine_config$analysis$choch_filter$choch_quant
 
+  # Volatility window settings for the trend walk (Section 3).
+  vol_window <- switch(
+    time_frame,
+    "weekly" = 26L,
+    "daily" = 63L,
+    "h4" = 126L,
+    "h1" = 504L
+  )
+
+  vol_min_obs <- switch(
+    time_frame,
+    "weekly" = 4L,
+    "daily" = 8L,
+    "h4" = 12L,
+    "h1" = 24L
+  )
+
   # Session time ranges
   sess_config <- engine_config$analysis$sessions
 
@@ -1440,10 +1024,7 @@ institutional_mapping <- function(dt, engine_config) {
   swings <- compute_swings_and_bias(
     dt = dt,
     time_frame = time_frame,
-    lookback = lookback,
-    sw_quant_bot = sw_quant_bot,
-    sw_quant_top = sw_quant_top,
-    sw_min_obs = sw_min_obs
+    lookback = lookback
   )
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -1453,13 +1034,18 @@ institutional_mapping <- function(dt, engine_config) {
   #   * swing_high / swing_low    : NA except on the CONFIRMATION bar
   #                                 (swing bar + `lookback` bars)
   #   * swing_time                : the swing's own candle time (for charts)
-  #   * bias                      : forward-filled so every bar has a direction
+  #   * sw_gap / sw_structure     : step size and HH/LH/LL/HL, used by the
+  #                                 range rule in compute_trend_structure()
+  #   * trend_state and friends   : made by compute_trend_structure() (3b)
+  #   * bias                      : copy of trend_state, so every bar has a
+  #                                 direction ("bullish", "bearish", "range")
   #   * bias_id                   : rleid of bias, one id per segment
   #   * swing_high_id / _low_id   : sequence numbers, used by the registry
   #
-  # NOTE: prev_sh / prev_sl are NO LONGER produced here. They are derived
-  # bar-by-bar in Section 11 by the dynamic BOS/CHoCH state machine. Any
-  # downstream code reading prev_sh / prev_sl must run after Section 11.
+  # NOTE: prev_sh, prev_sl, bull_level, bear_level, choch_level, choch_type,
+  # bos_type, sweep_type, trend_state and prior_trend are made in 3b below,
+  # bar by bar, by compute_trend_structure(). The walk needs chronological
+  # order within each ticker (the `setkeyv` at the top of this Section).
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   tryCatch(
     {
@@ -1470,8 +1056,8 @@ institutional_mapping <- function(dt, engine_config) {
       ))
 
       # --- 3a. Attach swing flags to bar-level dt -------------------------
-      # Only swing_high, swing_low and bias are carried across; prev_sh /
-      # prev_sl are left to Section 11's state machine.
+      # swing_high, swing_low, swing_time, sw_gap and sw_structure are carried
+      # across. Everything else comes from compute_trend_structure() in 3b.
       dt[
         swings[!is.na(confirm_time)],
         on = c(
@@ -1483,23 +1069,67 @@ institutional_mapping <- function(dt, engine_config) {
           swing_high = i.swing_high,
           swing_low = i.swing_low,
           swing_time = i.swing_time, # real swing time, for charts and registry
-          bias = i.bias
+          sw_gap = i.sw_gap, # step vs previous swing of the same kind
+          sw_structure = i.structure # HH / LH / LL / HL
         )
       ]
 
-      # --- 3b. Forward-fill bias across all bars --------------------------
-      # bias is only set on confirmation bars; LOCF makes it available on
-      # every bar for downstream logic (including the Section 11 walk).
+      # --- 3b. Trend structure: trend_state is the source of truth ---------
+      # Walks each ticker once and makes the 9 BOS/CHoCH columns plus
+      # prior_trend. Then bias is copied from trend_state and bias_id is
+      # rebuilt from it, so the zones (formed_bias, formed_bias_id) and
+      # everything after read the same trend.
+      log_info(paste0(
+        "Running ",
+        time_frame,
+        " compute_trend_structure"
+      ))
+
       dt[,
-        `:=`(
-          bias = zoo::na.locf(bias, fromLast = FALSE, na.rm = FALSE)
+        c(
+          "prev_sh",
+          "prev_sl",
+          "bull_level",
+          "bear_level",
+          "choch_level",
+          "choch_type",
+          "bos_type",
+          "sweep_type",
+          "trend_state",
+          "prior_trend"
+        ) := compute_trend_structure(
+          .SD,
+          choch_quant = choch_quant,
+          vol_window = vol_window,
+          vol_min_obs = vol_min_obs,
+          sw_quant_bot = sw_quant_bot,
+          sw_quant_top = sw_quant_top,
+          sw_min_obs = sw_min_obs
         ),
         by = .(asset_class, ticker)
+      ][,
+        `:=`(
+          bias = trend_state
+        )
       ][,
         `:=`(
           bias_id = rleid(bias)
         ),
         by = .(asset_class, ticker)
+      ]
+
+      log_info(paste0(
+        time_frame,
+        " bias and bias_id come from trend_state."
+      ))
+
+      # The `swings` table is handed back to the caller at the end, and it
+      # used to carry a bias column. Keep it, filled from the bias on each
+      # swing's confirmation bar, so anything that reads swings$bias still works.
+      swings[
+        dt,
+        on = c("asset_class", "ticker", "confirm_time" = "date_time"),
+        bias := i.bias
       ]
 
       # --- 3c. Assign swing sequence ids ----------------------------------
@@ -2358,86 +1988,12 @@ institutional_mapping <- function(dt, engine_config) {
   )
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 11. Weekly BOS and CHoCH Levels - dynamic state machine
+  # 11. (REMOVED) BOS and CHoCH levels
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  tryCatch(
-    {
-      log_info(
-        paste0("Starting ", time_frame, " BOS and CHoCH levels computation")
-      )
-
-      # ------------------------------------------------------------------------
-      # 11a. Run the dynamic state machine.
-      #      Walks each ticker once and emits 9 columns:
-      #        prev_sh, prev_sl, bull_level, bear_level,
-      #        choch_level, choch_type, bos_type, sweep_type, trend_state.
-      #
-      #      The walk requires chronological order within each ticker.
-      #      The `setkeyv` at the top of Section 3 guarantees this.
-      # ------------------------------------------------------------------------
-      log_info(paste0(
-        "Running ",
-        time_frame,
-        " dynamic BOS/CHoCH state machine"
-      ))
-
-      vol_window <- switch(
-        time_frame,
-        "weekly" = 26L,
-        "daily" = 63L,
-        "h4" = 126L,
-        "h1" = 504L
-      )
-
-      vol_min_obs <- switch(
-        time_frame,
-        "weekly" = 4L,
-        "daily" = 8L,
-        "h4" = 12L,
-        "h1" = 24L
-      )
-
-      dt[,
-        c(
-          "prev_sh",
-          "prev_sl",
-          "bull_level",
-          "bear_level",
-          "choch_level",
-          "choch_type",
-          "bos_type",
-          "sweep_type",
-          "trend_state"
-        ) := compute_dynamic_bos_choch(
-          .SD,
-          choch_quant = choch_quant,
-          vol_window = vol_window,
-          vol_min_obs = vol_min_obs
-        ),
-        by = .(asset_class, ticker)
-      ]
-
-      log_info(
-        paste0(
-          "Completed computing ",
-          time_frame,
-          " BOS and CHoCH levels successfully"
-        )
-      )
-    },
-    error = function(e) {
-      log_error(paste0(
-        "Error in computing ",
-        time_frame,
-        " BOS and CHoCH levels: ",
-        e$message
-      ))
-      stop(e)
-    }
-  )
+  # The BOS/CHoCH walk now runs in Section 3b (compute_trend_structure).
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 12. EXTRACT DATE/TIME COMPONENTS & CALCULATE DST BOUNDARIES BY YEAR
+  # 09. EXTRACT DATE/TIME COMPONENTS & CALCULATE DST BOUNDARIES BY YEAR
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   if (time_frame == "h1") {
     log_info("Calculating DST boundaries per year")
@@ -2501,7 +2057,7 @@ institutional_mapping <- function(dt, engine_config) {
   }
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 13. ASSIGN SESSION LABELS + KILL ZONES (vectorized)
+  # 10. ASSIGN SESSION LABELS + KILL ZONES (vectorized)
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   if (time_frame == "h1") {
     tryCatch(
@@ -2605,7 +2161,7 @@ institutional_mapping <- function(dt, engine_config) {
   }
 
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  # 14. COLUMN SELECTION (Required Output) ---
+  # 11. COLUMN SELECTION (Required Output) ---
   # >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
   if (time_frame == "h1") {
     tryCatch(
